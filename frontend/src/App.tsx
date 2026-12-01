@@ -35,7 +35,6 @@ function MainStage() {
     activeStage,
     isRadarLoading,
     isFloatingPlayer,
-    toggleSidebar,
   } = useVideoCuratorStore()
   const { isDark } = useTheme()
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null)
@@ -64,7 +63,7 @@ function MainStage() {
   return (
     <div
       className={`h-screen w-screen overflow-hidden flex flex-col font-sans antialiased relative transition-colors ${
-        isDark ? 'bg-[#0d0d11] text-[#f4f4f5]' : 'bg-[#f9f9fb] text-[#18181b]'
+        isDark ? 'bg-[#0d0d11] text-[#f4f4f5]' : 'bg-slate-50 text-[#18181b]'
       }`}
     >
       {/* Ambient Progress Bar at the top edge */}
@@ -75,10 +74,7 @@ function MainStage() {
       )}
 
       {/* Global Universal Header matching StudyTube Navigation */}
-      <TopHeader
-        backendOnline={backendOnline}
-        onToggleSidebar={() => toggleSidebar()}
-      />
+      <TopHeader backendOnline={backendOnline} />
 
       {/* Dynamic Stage: Sidebar Rail + Contextual Workspace */}
       <div className="flex-1 flex flex-row min-h-0 overflow-hidden relative">
@@ -103,9 +99,9 @@ function MainStage() {
         {/* 6. Settings & Engine Configuration (Screen 2) */}
         {activeStage === 'settings' && <SettingsView />}
 
-        {/* 7. Active Video Curation & Synthesis Workspace (Command Deck & Reading Sanctuary) */}
+        {/* 7. Active Video Curation & Synthesis Workspace */}
         {activeStage === 'curate' && (
-          <div className="flex-1 flex flex-row h-full min-h-0 overflow-hidden">
+          <div className="flex-1 flex flex-row h-full min-h-0 overflow-hidden p-3 gap-3">
             <CommandDeck />
             <ReadingSanctuary />
           </div>
@@ -121,7 +117,7 @@ function MainStage() {
       {/* Global Obsidian Vault Settings Modal */}
       <VaultSettingsModal />
 
-      {/* Global 2-Stage Hierarchical Vault Chat RAG Sheet & FAB */}
+      {/* Unified AI Assistant Slide-Over Drawer & Floating Trigger */}
       <GlobalVaultChatSheet />
 
       {/* Toast Feedback */}

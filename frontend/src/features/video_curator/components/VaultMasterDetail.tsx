@@ -412,7 +412,7 @@ export function VaultMasterDetail() {
                 className="px-3 py-1.5 rounded-full text-xs font-medium text-[#52525b] hover:text-[#18181b] hover:bg-[#f4f4f5] border border-[#e4e4e7] bg-white transition-colors flex items-center gap-1.5 cursor-pointer"
               >
                 {copied ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                <span>Salin</span>
+                <span>Copy</span>
               </button>
               <button
                 onClick={() => handleOpenObsidian(selectedNote.file_path)}
