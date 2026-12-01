@@ -343,7 +343,10 @@ def get_vault_note_content(path: str = Query(..., description="Relative atau abs
 @vault_router.post("/chat", response_model=VaultChatResponse)
 async def chat_vault(payload: VaultChatRequest):
     """Endpoint unified Level 2 Agent (Tanya Lintas Vault + Autonomous YouTube Curator)."""
-    return run_autonomous_curator_agent(user_message=payload.question)
+    return run_autonomous_curator_agent(
+        user_message=payload.question,
+        history=payload.history,
+    )
 
 
 @focus_router.get(

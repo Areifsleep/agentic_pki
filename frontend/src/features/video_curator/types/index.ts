@@ -159,8 +159,14 @@ export interface RadarDiscoverResponse {
 }
 
 // Vault-Wide Chat RAG Types
+export interface VaultChatHistoryMessage {
+  role: 'user' | 'model'
+  content: string
+}
+
 export interface VaultChatRequest {
   question: string
+  history?: VaultChatHistoryMessage[]
 }
 
 export interface VaultChatResponse {

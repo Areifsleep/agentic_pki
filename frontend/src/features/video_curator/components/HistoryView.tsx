@@ -70,11 +70,11 @@ export function HistoryView() {
   }, [])
 
   const handleClearHistory = () => {
-    if (confirm('Yakin ingin menghapus seluruh riwayat video yang pernah ditonton?')) {
+    if (confirm('Clear all local video watch history?')) {
       localStorage.removeItem('studytube_watch_history')
       setHistoryItems([])
       window.dispatchEvent(new Event('studytube_history_updated'))
-      toast.success('Seluruh riwayat video lokal berhasil dihapus.')
+      toast.success('Local video history cleared.')
     }
   }
 
@@ -83,7 +83,7 @@ export function HistoryView() {
     setHistoryItems(next)
     localStorage.setItem('studytube_watch_history', JSON.stringify(next))
     window.dispatchEvent(new Event('studytube_history_updated'))
-    toast.success('Video dihapus dari riwayat.')
+    toast.success('Removed video from history.')
   }
 
   const handleResume = (item: HistoryItem) => {
@@ -91,14 +91,14 @@ export function HistoryView() {
     if (!url) return
     setVideoUrl(url)
     setActiveStage('curate')
-    toast.info(`Melanjutkan video: "${item.title}"`)
+    toast.info(`Resuming video: "${item.title}"`)
   }
 
   const handleOpenStudySanctuary = (item: HistoryItem) => {
     const url = item.videoUrl || (item.videoId ? `https://www.youtube.com/watch?v=${item.videoId}` : '')
     if (url) setVideoUrl(url)
     setActiveStage('vault')
-    toast.info(`Membuka catatan vault untuk "${item.title}"`)
+    toast.info(`Opening vault notes for "${item.title}"`)
   }
 
   const filteredItems = historyItems.filter((item) => {
@@ -231,19 +231,19 @@ export function HistoryView() {
             <Clock className="w-12 h-12 mx-auto text-zinc-400 opacity-60" />
             <h3 className="text-base font-bold">
               {searchFilter
-                ? `Tidak ada riwayat tontonan yang cocok dengan "${searchFilter}"`
-                : 'Belum Ada Riwayat Video'}
+                ? `No watch history matching "${searchFilter}"`
+                : 'No Video History Yet'}
             </h3>
             <p className="text-xs text-zinc-400 max-w-md mx-auto">
-              Setiap video YouTube yang Anda pelajari, sintesis, atau tambahkan ke Obsidian Vault akan otomatis tercatat di sini secara lokal tanpa ketergantungan cloud.
+              Videos you study, summarize, or save to your Obsidian Vault will automatically appear here.
             </p>
             <div className="pt-2">
               <button
                 type="button"
                 onClick={() => setActiveStage('home')}
-                className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-semibold text-xs transition-colors cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-black text-white font-semibold text-xs transition-colors cursor-pointer"
               >
-                Jelajahi Video di Home Feed
+                Browse Home Feed
               </button>
             </div>
           </div>

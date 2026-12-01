@@ -302,7 +302,20 @@ export function useVaultChatMutation() {
 
   return useMutation({
     mutationFn: async (payload: VaultChatRequest) => {
-      const res = await api.post<VaultChatResponse>('/api/v1/vault/chat', payload)
+      let history = payload.history
+      if (!history) {
+        const currentHistory = useVideoCuratorStore.getState().vaultChatHistory
+        // Store keeps newest-first; take last 4 turn pairs (8 messages) in chronological order
+        const recentTurns = [...currentHistory].slice(0, 4).reverse()
+        history = recentTurns.flatMap((item) => [
+          { role: 'user' as const, content: item.question },
+          { role: 'model' as const, content: item.answer },
+        ])
+      }
+      const res = await api.post<VaultChatResponse>('/api/v1/vault/chat', {
+        question: payload.question,
+        history,
+      })
       return { ...res.data, question: payload.question }
     },
     onSuccess: (data) => {

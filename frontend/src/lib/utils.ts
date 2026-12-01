@@ -112,6 +112,103 @@ export function formatRelativeVaultPath(filePath: string, vaultPath?: string): s
 }
 
 /**
+ * Strips trailing raw timestamps (e.g. "20261201 110348", "20261201_110348")
+ * from note titles or filenames.
+ */
+export function cleanNoteTitle(rawTitle: string): string {
+  if (!rawTitle) return ''
+  return rawTitle
+    .replace(/\.md$/i, '')
+    .replace(/[\s_-]+\d{8}(?:[\s_-]+\d{6})?$/g, '')
+    .trim()
+}
+
+/**
+ * Extracts structured metadata (sourceUrl, topics/wikilinks) from markdown body
+ * and strips those raw metadata lines from the body so they render in a clean card.
+ */
+export function extractNoteMetadata(
+  rawBody: string,
+  frontmatter?: Record<string, string> | null
+): {
+  sourceUrl: string | null
+  topics: { label: string; target: string }[]
+  bodyWithoutMeta: string
+} {
+  let sourceUrl = frontmatter?.source || null
+  const topics: { label: string; target: string }[] = []
+  const seenTopics = new Set<string>()
+
+  const addTopic = (target: string, label?: string) => {
+    const cleanTarget = target.trim()
+    const cleanLabel = (label || cleanTarget).trim()
+    if (!cleanLabel || seenTopics.has(cleanLabel.toLowerCase())) return
+    seenTopics.add(cleanLabel.toLowerCase())
+    topics.push({ label: cleanLabel, target: cleanTarget })
+  }
+
+  // Parse frontmatter tags if present (e.g., "[fastapi, python]")
+  if (frontmatter?.tags) {
+    const rawTags = frontmatter.tags.replace(/^\[|\]$/g, '').split(',')
+    for (const t of rawTags) {
+      const cleaned = t.trim().replace(/^['"]|['"]$/g, '')
+      if (cleaned) addTopic(cleaned)
+    }
+  }
+
+  const normalized = (rawBody || '').replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n')
+  const lines = normalized.split('\n')
+  const keptLines: string[] = []
+
+  for (const line of lines) {
+    const trimmed = line.trim()
+    const plain = trimmed.replace(/^[-*]\s*/, '').replace(/\*\*/g, '')
+
+    // Match Source Video / Sumber Video
+    if (/^(?:Source Video|Sumber Video)\s*:/i.test(plain)) {
+      const urlMatch = trimmed.match(/https?:\/\/[^\s)>\]]+/i)
+      if (urlMatch && !sourceUrl) {
+        sourceUrl = urlMatch[0]
+      }
+      continue
+    }
+
+    // Match ID Video / Video ID
+    if (/^(?:ID Video|Video ID)\s*:/i.test(plain)) {
+      continue
+    }
+
+    // Match Topics / Topik / Pilar Topik
+    if (/^(?:Topics|Topik|Pilar Topik)\s*:/i.test(plain)) {
+      // Extract [[Target|Alias]] or [[Target]]
+      const wikiRegex = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g
+      let m: RegExpExecArray | null
+      let foundWiki = false
+      while ((m = wikiRegex.exec(trimmed)) !== null) {
+        foundWiki = true
+        addTopic(m[1], m[2] || m[1])
+      }
+      if (!foundWiki) {
+        const afterColon = plain.replace(/^(?:Topics|Topik|Pilar Topik)\s*:/i, '').trim()
+        for (const part of afterColon.split(',')) {
+          const cleaned = part.trim().replace(/^#/, '')
+          if (cleaned) addTopic(cleaned)
+        }
+      }
+      continue
+    }
+
+    keptLines.push(line)
+  }
+
+  return {
+    sourceUrl,
+    topics,
+    bodyWithoutMeta: keptLines.join('\n').trim(),
+  }
+}
+
+/**
  * Sanitizes raw backend markdown before rendering:
  * 1. Converts literal escaped "\n" into real newlines and trims.
  * 2. Strips duplicate leading H1 or slugified filename+timestamp lines.

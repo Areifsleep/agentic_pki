@@ -5,7 +5,7 @@ in strict accordance with Section 7 of the SRS.
 """
 
 from enum import Enum
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -292,10 +292,31 @@ class RadarDiscoverResponse(BaseModel):
 
 
 # 2-Stage Hierarchical Router RAG Schemas
+class VaultChatMessage(BaseModel):
+    """Single lightweight turn in Ask Vault session working memory."""
+
+    role: Literal["user", "model", "assistant"] = Field(
+        ..., description="Message speaker role ('user' or 'model'/'assistant')"
+    )
+    content: str = Field(..., min_length=1, description="Clean message text without raw tool blobs")
+
+    @field_validator("content")
+    @classmethod
+    def validate_content(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Konten pesan tidak boleh kosong.")
+        return cleaned
+
+
 class VaultChatRequest(BaseModel):
     """Payload for POST /api/v1/vault/chat."""
 
     question: str = Field(..., description="User question across entire vault")
+    history: list[VaultChatMessage] = Field(
+        default_factory=list,
+        description="Optional sliding window of prior conversation turns (lightweight text only)",
+    )
 
     @field_validator("question")
     @classmethod

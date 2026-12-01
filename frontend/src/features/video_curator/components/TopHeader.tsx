@@ -1,6 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
 import {
-  Menu,
   Play,
   Search,
   Moon,
@@ -26,16 +25,14 @@ import {
 
 interface TopHeaderProps {
   backendOnline: boolean | null
-  onToggleSidebar?: () => void
 }
 
-export function TopHeader({ backendOnline, onToggleSidebar }: TopHeaderProps) {
+export function TopHeader({ backendOnline }: TopHeaderProps) {
   const {
     setActiveStage,
     omniSearchQuery,
     setOmniSearchQuery,
     setRadarQuery,
-    toggleSidebar,
     setIsVaultSettingsOpen,
     setVideoUrl,
     config,
@@ -84,14 +81,6 @@ export function TopHeader({ backendOnline, onToggleSidebar }: TopHeaderProps) {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
-  const handleSidebarClick = () => {
-    if (onToggleSidebar) {
-      onToggleSidebar()
-    } else {
-      toggleSidebar()
-    }
-  }
-
   // Dual-purpose search submission:
   // 1. If it looks like a YouTube URL or Video ID -> synthesize directly in Command Deck
   // 2. Otherwise -> search YouTube via Radar
@@ -137,21 +126,8 @@ export function TopHeader({ backendOnline, onToggleSidebar }: TopHeaderProps) {
           : 'bg-[#ffffff] border-[#e4e4e7] text-[#18181b]'
       }`}
     >
-      {/* Left: Hamburger, Brand, Command Deck & Agent Synced */}
+      {/* Left: Brand & Vault Connection */}
       <div className="flex items-center gap-3 shrink-0">
-        <button
-          type="button"
-          onClick={handleSidebarClick}
-          className={`p-2 rounded-lg transition-colors cursor-pointer ${
-            isDark
-              ? 'hover:bg-[#1f1f23] text-[#a1a1aa] hover:text-white'
-              : 'hover:bg-[#f4f4f5] text-[#71717a] hover:text-[#18181b]'
-          }`}
-          title="Toggle Navigation Sidebar"
-        >
-          <Menu className="w-5 h-5" />
-        </button>
-
         {/* Brand: StudyTube */}
         <div
           onClick={() => setActiveStage('home')}

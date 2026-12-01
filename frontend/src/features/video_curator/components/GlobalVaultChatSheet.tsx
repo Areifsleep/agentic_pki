@@ -6,7 +6,7 @@ import {
   X,
   Send,
   Loader2,
-  Trash2,
+  RotateCcw,
   FileText,
   Play,
   BrainCircuit,
@@ -74,7 +74,7 @@ export function GlobalVaultChatSheet() {
     }
   }, [vaultChatHistory, qaHistory, vaultChatMode, isVaultChatOpen, isPending])
 
-  // Focus input when sheet opens or mode switches
+  // Focus input when drawer opens
   useEffect(() => {
     if (isVaultChatOpen) {
       setTimeout(() => {
@@ -130,14 +130,426 @@ export function GlobalVaultChatSheet() {
 
   const starterSuggestions = [
     'How does asynchronous I/O relate to event loop starvation?',
-    'Find a tutorial video on FastAPI Dependency Injection, summarize the best one, and save it to my vault',
+    'Find a tutorial video on FastAPI Dependency Injection, summarize it, and save it to my vault',
     'Summarize the core architecture concepts and trade-offs from my vault notes',
   ]
 
-  // Reverse vault chat history so oldest message appears at top and newest at bottom
   const orderedVaultHistory = [...vaultChatHistory].reverse()
   const totalCount =
     vaultChatMode === 'video' ? qaHistory.length : vaultChatHistory.length
+
+  const panelContent = (
+    <>
+      {/* Header */}
+      <div
+        className={`px-4 py-3 border-b space-y-2.5 shrink-0 ${
+          isDark ? 'border-[#27272a] bg-[#141419]' : 'border-slate-100 bg-white'
+        }`}
+      >
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div
+              className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                isDark ? 'bg-[#27272a] text-emerald-400' : 'bg-emerald-50 text-emerald-600 border border-emerald-200'
+              }`}
+            >
+              <BrainCircuit className="w-3.5 h-3.5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-xs font-bold tracking-tight truncate">AI Assistant</h2>
+              <p className={`text-[10px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                {vaultChatMode === 'video'
+                  ? currentVideoId
+                    ? `Video • ${currentVideoId}`
+                    : 'No active video'
+                  : vaultChatHistory.length > 0
+                    ? `All Vault • Working Memory (${Math.min(vaultChatHistory.length, 4)}/4 turns)`
+                    : 'All Vault Notes'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {totalCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (vaultChatMode === 'video') {
+                    clearQAHistory()
+                    toast.success('Video chat cleared')
+                  } else {
+                    clearVaultChat()
+                    toast.success('Started a new Ask Vault chat')
+                  }
+                }}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border flex items-center gap-1 transition-colors cursor-pointer ${
+                  isDark
+                    ? 'border-[#27272a] bg-[#1a1a20] text-zinc-300 hover:text-white hover:border-[#3f3f46]'
+                    : 'border-slate-200 bg-white text-zinc-600 hover:text-zinc-900 hover:border-zinc-400'
+                }`}
+                title="Clear working memory and start a new chat"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>New Chat</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setIsVaultChatOpen(false)}
+              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                isDark ? 'text-zinc-400 hover:text-white hover:bg-[#27272a]' : 'text-zinc-500 hover:text-zinc-900 hover:bg-slate-100'
+              }`}
+              title="Close Assistant"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Mode Tabs: [ Current Video | All Vault ] */}
+        <div
+          className={`grid grid-cols-2 gap-1 p-1 rounded-lg border ${
+            isDark ? 'bg-[#17171c] border-[#27272a]' : 'bg-slate-100/80 border-slate-200/70'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => setVaultChatMode('video')}
+            className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+              vaultChatMode === 'video'
+                ? isDark
+                  ? 'bg-[#27272a] text-white shadow-xs font-semibold'
+                  : 'bg-white text-zinc-900 shadow-xs font-semibold'
+                : isDark
+                  ? 'text-zinc-400 hover:text-white'
+                  : 'text-zinc-600 hover:text-zinc-900'
+            }`}
+          >
+            <Video className="w-3 h-3" />
+            <span>Current Video</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setVaultChatMode('vault')}
+            className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+              vaultChatMode === 'vault'
+                ? isDark
+                  ? 'bg-[#27272a] text-white shadow-xs font-semibold'
+                  : 'bg-white text-zinc-900 shadow-xs font-semibold'
+                : isDark
+                  ? 'text-zinc-400 hover:text-white'
+                  : 'text-zinc-600 hover:text-zinc-900'
+            }`}
+          >
+            <Layers className="w-3 h-3" />
+            <span>All Vault</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Message Area */}
+      <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
+        {vaultChatMode === 'video' ? (
+          qaHistory.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center text-center p-3 space-y-2.5">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                  isDark ? 'bg-[#17171c] border border-[#27272a]' : 'bg-slate-100 border border-slate-200'
+                }`}
+              >
+                <Video className="w-5 h-5 text-emerald-500" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-xs font-bold uppercase tracking-wider">Ask Video</h3>
+                <p className={`text-[11px] leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                  {currentVideoId
+                    ? 'Ask a specific question about this video and jump directly to the relevant timestamp.'
+                    : 'Paste a YouTube link in the search bar or open a note to ask questions about a video.'}
+                </p>
+              </div>
+            </div>
+          ) : (
+            qaHistory.map((item) => (
+              <div key={item.id} className="space-y-2">
+                {/* User Question */}
+                <div className="flex justify-end">
+                  <div
+                    className={`px-3 py-2 rounded-2xl rounded-tr-xs max-w-[88%] text-xs font-medium ${
+                      isDark ? 'bg-white text-black' : 'bg-zinc-900 text-white'
+                    }`}
+                  >
+                    {item.question}
+                  </div>
+                </div>
+
+                {/* Agent Answer */}
+                <div className="flex justify-start">
+                  <div
+                    className={`w-full max-w-[95%] border rounded-2xl rounded-tl-xs p-3 space-y-2 ${
+                      isDark
+                        ? 'bg-[#17171c] border-[#27272a] text-zinc-200'
+                        : 'bg-slate-50 border-slate-200/80 text-zinc-900'
+                    }`}
+                  >
+                    <div className="prose prose-slate max-w-none text-xs leading-relaxed dark:prose-invert">
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                        {item.answer}
+                      </ReactMarkdown>
+                    </div>
+                    {item.timestamp_reference && (
+                      <div className="pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => seekToTimestamp(item.timestamp_reference!)}
+                          className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors cursor-pointer"
+                          title="Jump to this timestamp in the video"
+                        >
+                          <Play className="w-2.5 h-2.5 fill-current" />
+                          <span>Jump {item.timestamp_reference}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))
+          )
+        ) : orderedVaultHistory.length === 0 ? (
+          <div className="h-full flex flex-col items-center justify-center text-center p-2 space-y-3">
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                isDark ? 'bg-[#17171c] border border-[#27272a]' : 'bg-slate-100 border border-slate-200'
+              }`}
+            >
+              <MessageSquare className="w-5 h-5 text-emerald-500" />
+            </div>
+
+            <div className="space-y-1">
+              <h3 className="text-xs font-bold">Ask Across Your Vault</h3>
+              <p className={`text-[11px] leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                Ask questions grounded in your Obsidian Vault notes, or find and summarize new YouTube videos.
+              </p>
+            </div>
+
+            {/* Starter Chips */}
+            <div className="w-full space-y-1.5 pt-1">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 font-semibold block text-left">
+                Suggested Prompts
+              </span>
+              {starterSuggestions.map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  onClick={() => {
+                    setInputQuery(suggestion)
+                    vaultChatMutation.mutate({ question: suggestion })
+                  }}
+                  className={`w-full text-left p-2.5 rounded-xl border text-[11px] transition-all flex items-center justify-between group cursor-pointer ${
+                    isDark
+                      ? 'bg-[#17171c] border-[#27272a] hover:border-emerald-500/40 text-zinc-300 hover:text-white'
+                      : 'bg-slate-50 border-slate-200 hover:border-emerald-500/40 text-zinc-700 hover:text-zinc-900'
+                  }`}
+                >
+                  <span className="line-clamp-2 leading-snug">{suggestion}</span>
+                  <ArrowRight className="w-3 h-3 text-zinc-400 group-hover:text-emerald-500 shrink-0 ml-2" />
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          orderedVaultHistory.map((item) => (
+            <div key={item.id} className="space-y-2.5">
+              {/* User Question */}
+              <div className="flex justify-end">
+                <div
+                  className={`px-3 py-2 rounded-2xl rounded-tr-xs max-w-[88%] text-xs font-medium ${
+                    isDark ? 'bg-white text-black' : 'bg-zinc-900 text-white'
+                  }`}
+                >
+                  {item.question}
+                </div>
+              </div>
+
+              {/* Agent Answer */}
+              <div className="flex justify-start">
+                <div
+                  className={`w-full max-w-[95%] border rounded-2xl rounded-tl-xs p-3.5 space-y-2.5 ${
+                    isDark
+                      ? 'bg-[#17171c] border-[#27272a] text-zinc-200'
+                      : 'bg-slate-50 border-slate-200/80 text-zinc-900'
+                  }`}
+                >
+                  <div
+                    className={`prose max-w-none text-xs leading-relaxed ${
+                      isDark
+                        ? 'prose-invert text-zinc-200 prose-headings:text-white prose-headings:font-bold prose-headings:text-xs prose-p:my-1.5 prose-ul:my-1.5 prose-li:my-0.5 prose-strong:text-emerald-400'
+                        : 'prose-slate text-zinc-900 prose-headings:text-zinc-900 prose-headings:font-bold prose-headings:text-xs prose-p:my-1.5 prose-ul:my-1.5 prose-li:my-0.5'
+                    }`}
+                  >
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      components={{
+                        code: CodeBlock,
+                        a: ({ href, children, ...props }) => {
+                          if (href?.startsWith('#jump-')) {
+                            const ts = href.replace('#jump-', '')
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => seekToTimestamp(ts)}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 text-[11px] font-mono font-medium hover:bg-emerald-500/25 transition-colors border border-emerald-500/30 cursor-pointer align-baseline"
+                                title={`Jump to ${ts}`}
+                              >
+                                <Play className="w-2.5 h-2.5 fill-current" />
+                                <span>{ts}</span>
+                              </button>
+                            )
+                          }
+                          return (
+                            <a href={href} target="_blank" rel="noreferrer" {...props}>
+                              {children}
+                            </a>
+                          )
+                        },
+                      }}
+                    >
+                      {convertTimestampsToLinks(item.answer)}
+                    </ReactMarkdown>
+                  </div>
+
+                  {/* Tool Trace */}
+                  {item.tool_trace && item.tool_trace.length > 0 && (
+                    <div
+                      className={`pt-2 border-t space-y-1 ${
+                        isDark ? 'border-[#27272a]' : 'border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 text-[10px] font-mono text-amber-500 font-semibold">
+                        <Terminal className="w-3 h-3 shrink-0" />
+                        <span>Tools ({item.tool_trace.length})</span>
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        {item.tool_trace.map((trace, idx) => (
+                          <code
+                            key={idx}
+                            className={`text-[10px] font-mono px-2 py-0.5 rounded border truncate ${
+                              isDark
+                                ? 'bg-[#121216] border-[#27272a] text-zinc-300'
+                                : 'bg-white border-slate-200 text-zinc-700'
+                            }`}
+                            title={trace}
+                          >
+                            {idx + 1}. {trace}
+                          </code>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Grounded RAG Citations */}
+                  {item.cited_files && item.cited_files.length > 0 && (
+                    <div
+                      className={`pt-2 border-t flex items-center gap-1.5 flex-wrap ${
+                        isDark ? 'border-[#27272a]' : 'border-slate-200'
+                      }`}
+                    >
+                      <span className="text-[10px] font-mono text-zinc-400 font-semibold">
+                        Cited ({item.routed_count ?? item.cited_files.length}):
+                      </span>
+                      {item.cited_files.map((file) => (
+                        <button
+                          key={file}
+                          type="button"
+                          onClick={() => handleOpenCitedFile(file)}
+                          className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+                          title={`Open "${file}"`}
+                        >
+                          <FileText className="w-2.5 h-2.5 shrink-0" />
+                          <span className="truncate max-w-[140px]">{file}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))
+        )}
+
+        {/* Pending Loading State */}
+        {isPending && (
+          <div className="flex justify-start">
+            <div
+              className={`px-3.5 py-2.5 rounded-2xl rounded-tl-xs flex items-center gap-2.5 text-xs border animate-pulse ${
+                isDark
+                  ? 'bg-[#17171c] border-[#27272a] text-zinc-300'
+                  : 'bg-slate-50 border-slate-200 text-zinc-800'
+              }`}
+            >
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-500 shrink-0" />
+              <span className="text-[11px] font-medium">
+                {vaultChatMode === 'video'
+                  ? 'Analyzing transcript...'
+                  : 'Searching vault...'}
+              </span>
+            </div>
+          </div>
+        )}
+
+        <div ref={messagesEndRef} />
+      </div>
+
+      {/* Input Form */}
+      <div
+        className={`p-3 border-t shrink-0 ${
+          isDark ? 'border-[#27272a] bg-[#141419]' : 'border-slate-100 bg-white'
+        }`}
+      >
+        <form onSubmit={handleSubmit} className="flex items-center gap-1.5">
+          <input
+            ref={inputRef}
+            type="text"
+            value={inputQuery}
+            onChange={(e) => setInputQuery(e.target.value)}
+            placeholder={
+              vaultChatMode === 'video'
+                ? 'Ask a specific question about this video...'
+                : 'Ask about your vault notes...'
+            }
+            disabled={isPending || (vaultChatMode === 'video' && !currentVideoId)}
+            className={`flex-1 min-w-0 px-3 py-2 rounded-xl border text-xs focus:outline-none transition-all disabled:opacity-50 ${
+              isDark
+                ? 'bg-[#1c1c22] border-[#27272a] text-white placeholder-zinc-500 focus:border-emerald-500/50'
+                : 'bg-slate-50 border-slate-200 text-[#18181b] placeholder-zinc-400 focus:border-zinc-900 focus:bg-white'
+            }`}
+          />
+
+          <button
+            type="submit"
+            disabled={
+              !inputQuery.trim() ||
+              isPending ||
+              (vaultChatMode === 'video' && !currentVideoId)
+            }
+            className={`p-2 rounded-xl font-semibold text-xs flex items-center justify-center transition-all cursor-pointer shadow-xs disabled:opacity-40 disabled:cursor-not-allowed shrink-0 ${
+              isDark
+                ? 'bg-white text-black hover:bg-zinc-200'
+                : 'bg-zinc-900 text-white hover:bg-black'
+            }`}
+            title="Send message"
+          >
+            {isPending ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Send className="w-3.5 h-3.5" />
+            )}
+          </button>
+        </form>
+      </div>
+    </>
+  )
 
   return (
     <>
@@ -168,434 +580,18 @@ export function GlobalVaultChatSheet() {
       {/* 2. Slide-Over Sheet (Drawer) */}
       {isVaultChatOpen && (
         <div className="fixed inset-0 z-50 flex justify-end">
-          {/* Backdrop overlay */}
           <div
             onClick={() => setIsVaultChatOpen(false)}
             className="fixed inset-0 bg-black/40 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
           />
-
-          {/* Sheet Drawer Panel */}
           <div
             className={`relative w-full sm:max-w-lg md:max-w-xl h-full flex flex-col shadow-2xl z-10 transition-transform duration-300 animate-in slide-in-from-right ${
               isDark
                 ? 'bg-[#121216] border-l border-[#27272a] text-[#f4f4f5]'
-                : 'bg-white border-l border-[#e4e4e7] text-[#18181b]'
+                : 'bg-white border-l border-slate-200 text-[#18181b]'
             }`}
           >
-            {/* Sheet Header */}
-            <div
-              className={`px-5 py-3.5 border-b space-y-3 shrink-0 ${
-                isDark ? 'border-[#27272a] bg-[#141419]' : 'border-[#e4e4e7] bg-[#f9f9fb]'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                      isDark ? 'bg-[#27272a] text-emerald-400' : 'bg-emerald-50 text-emerald-600 border border-emerald-200'
-                    }`}
-                  >
-                    <BrainCircuit className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h2 className="text-sm font-bold tracking-tight">StudyTube Assistant</h2>
-                    <p className={`text-[11px] truncate max-w-xs ${isDark ? 'text-zinc-400' : 'text-[#71717a]'}`}>
-                      {vaultChatMode === 'video'
-                        ? currentVideoId
-                          ? `Ask Video • ${currentVideoId}`
-                          : 'Ask Video • No active video'
-                        : 'Search & ask across your entire Obsidian Vault'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1">
-                  {totalCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        vaultChatMode === 'video' ? clearQAHistory() : clearVaultChat()
-                      }
-                      className={`p-2 rounded-lg transition-colors cursor-pointer ${
-                        isDark ? 'text-zinc-400 hover:text-rose-400 hover:bg-[#27272a]' : 'text-zinc-500 hover:text-rose-600 hover:bg-[#f4f4f5]'
-                      }`}
-                      title="Clear conversation history"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => setIsVaultChatOpen(false)}
-                    className={`p-2 rounded-lg transition-colors cursor-pointer ${
-                      isDark ? 'text-zinc-400 hover:text-white hover:bg-[#27272a]' : 'text-zinc-500 hover:text-[#18181b] hover:bg-[#f4f4f5]'
-                    }`}
-                    title="Close assistant"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Unified Mode Tabs: [ Current Video | All Vault ] */}
-              <div
-                className={`grid grid-cols-2 gap-1 p-1 rounded-xl border ${
-                  isDark ? 'bg-[#17171c] border-[#27272a]' : 'bg-[#f4f4f5] border-[#e4e4e7]'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => setVaultChatMode('video')}
-                  className={`py-1.5 px-3 rounded-lg text-xs font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                    vaultChatMode === 'video'
-                      ? isDark
-                        ? 'bg-[#27272a] text-white shadow-xs font-semibold'
-                        : 'bg-white text-[#18181b] shadow-xs font-semibold'
-                      : isDark
-                        ? 'text-zinc-400 hover:text-white'
-                        : 'text-[#71717a] hover:text-[#18181b]'
-                  }`}
-                >
-                  <Video className="w-3.5 h-3.5" />
-                  <span>Current Video</span>
-                  {qaHistory.length > 0 && (
-                    <span className="text-[10px] font-mono opacity-75">({qaHistory.length})</span>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setVaultChatMode('vault')}
-                  className={`py-1.5 px-3 rounded-lg text-xs font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                    vaultChatMode === 'vault'
-                      ? isDark
-                        ? 'bg-[#27272a] text-white shadow-xs font-semibold'
-                        : 'bg-white text-[#18181b] shadow-xs font-semibold'
-                      : isDark
-                        ? 'text-zinc-400 hover:text-white'
-                        : 'text-[#71717a] hover:text-[#18181b]'
-                  }`}
-                >
-                  <Layers className="w-3.5 h-3.5" />
-                  <span>All Vault</span>
-                  {vaultChatHistory.length > 0 && (
-                    <span className="text-[10px] font-mono opacity-75">
-                      ({vaultChatHistory.length})
-                    </span>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* Sheet Message Area */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-5">
-              {vaultChatMode === 'video' ? (
-                qaHistory.length === 0 ? (
-                  <div className="h-full flex flex-col items-center justify-center text-center p-4 space-y-3">
-                    <div
-                      className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-xs ${
-                        isDark ? 'bg-[#17171c] border border-[#27272a]' : 'bg-[#f4f4f5] border border-[#e4e4e7]'
-                      }`}
-                    >
-                      <Video className="w-6 h-6 text-emerald-500" />
-                    </div>
-                    <div className="space-y-1.5 max-w-sm">
-                      <h3 className="text-sm font-bold">ASK VIDEO</h3>
-                      <p className={`text-xs leading-relaxed ${isDark ? 'text-zinc-400' : 'text-[#71717a]'}`}>
-                        {currentVideoId
-                          ? 'Ask a specific question about this video and jump directly to the relevant timestamp.'
-                          : 'Paste a YouTube link in the top search bar or open a note to ask questions about a specific video.'}
-                      </p>
-                    </div>
-                  </div>
-                ) : (
-                  qaHistory.map((item) => (
-                    <div key={item.id} className="space-y-2.5">
-                      {/* User Question */}
-                      <div className="flex justify-end">
-                        <div
-                          className={`px-4 py-2.5 rounded-2xl rounded-tr-xs max-w-[85%] text-xs shadow-xs font-medium ${
-                            isDark ? 'bg-white text-black' : 'bg-zinc-900 text-white'
-                          }`}
-                        >
-                          {item.question}
-                        </div>
-                      </div>
-
-                      {/* Agent Answer */}
-                      <div className="flex justify-start">
-                        <div
-                          className={`w-full max-w-[95%] border rounded-2xl rounded-tl-xs p-4 space-y-2.5 shadow-xs ${
-                            isDark
-                              ? 'bg-[#17171c] border-[#27272a] text-zinc-200'
-                              : 'bg-[#f9f9fb] border-[#e4e4e7] text-[#18181b]'
-                          }`}
-                        >
-                          <div className="prose prose-slate max-w-none text-xs leading-relaxed dark:prose-invert">
-                            <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                              {item.answer}
-                            </ReactMarkdown>
-                          </div>
-                          {item.timestamp_reference && (
-                            <div className="pt-0.5">
-                              <button
-                                type="button"
-                                onClick={() => seekToTimestamp(item.timestamp_reference!)}
-                                className="inline-flex items-center gap-1 text-[10px] font-mono px-2.5 py-1 rounded-full bg-[#003c33]/50 text-emerald-300 border border-emerald-500/40 hover:bg-[#003c33]/80 transition-colors cursor-pointer group/jump"
-                                title="Jump to this timestamp in the video"
-                              >
-                                <Play className="w-2.5 h-2.5 fill-current group-hover/jump:scale-110 transition-transform" />
-                                <span>Jump {item.timestamp_reference}</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  ))
-                )
-              ) : orderedVaultHistory.length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center text-center p-4 space-y-4">
-                  <div
-                    className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-xs ${
-                      isDark ? 'bg-[#17171c] border border-[#27272a]' : 'bg-[#f4f4f5] border border-[#e4e4e7]'
-                    }`}
-                  >
-                    <MessageSquare className="w-6 h-6 text-emerald-500" />
-                  </div>
-
-                  <div className="space-y-1.5 max-w-sm">
-                    <h3 className="text-sm font-bold">Ask Across Your Vault</h3>
-                    <p className={`text-xs leading-relaxed ${isDark ? 'text-zinc-400' : 'text-[#71717a]'}`}>
-                      Ask questions grounded in your Obsidian Vault notes, or ask the assistant to find, summarize, and save new YouTube videos.
-                    </p>
-                  </div>
-
-                  {/* Starter Chips */}
-                  <div className="w-full space-y-2 pt-2">
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 font-semibold block text-left">
-                      Suggested Prompts:
-                    </span>
-                    {starterSuggestions.map((suggestion) => (
-                      <button
-                        key={suggestion}
-                        type="button"
-                        onClick={() => {
-                          setInputQuery(suggestion)
-                          vaultChatMutation.mutate({ question: suggestion })
-                        }}
-                        className={`w-full text-left p-3 rounded-xl border text-xs transition-all flex items-center justify-between group cursor-pointer ${
-                          isDark
-                            ? 'bg-[#17171c] border-[#27272a] hover:border-emerald-500/40 text-zinc-300 hover:text-white'
-                            : 'bg-[#f9f9fb] border-[#e4e4e7] hover:border-emerald-500/40 text-zinc-700 hover:text-[#18181b]'
-                        }`}
-                      >
-                        <span className="line-clamp-2 leading-snug">{suggestion}</span>
-                        <ArrowRight className="w-3.5 h-3.5 text-zinc-500 group-hover:text-emerald-500 group-hover:translate-x-0.5 transition-all shrink-0 ml-2" />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                orderedVaultHistory.map((item) => (
-                  <div key={item.id} className="space-y-3">
-                    {/* User Question */}
-                    <div className="flex justify-end">
-                      <div
-                        className={`px-4 py-2.5 rounded-2xl rounded-tr-xs max-w-[85%] text-xs shadow-xs font-medium ${
-                          isDark
-                            ? 'bg-white text-black'
-                            : 'bg-zinc-900 text-white'
-                        }`}
-                      >
-                        {item.question}
-                      </div>
-                    </div>
-
-                    {/* Agent Answer Bubble (Parsed with ReactMarkdown) */}
-                    <div className="flex justify-start">
-                      <div
-                        className={`w-full max-w-[95%] border rounded-2xl rounded-tl-xs p-4.5 space-y-3 shadow-xs ${
-                          isDark
-                            ? 'bg-[#17171c] border-[#27272a] text-zinc-200'
-                            : 'bg-[#f9f9fb] border-[#e4e4e7] text-[#18181b]'
-                        }`}
-                      >
-                        <div
-                          className={`prose max-w-none text-xs leading-relaxed ${
-                            isDark
-                              ? 'prose-invert text-zinc-200 prose-headings:text-white prose-headings:font-bold prose-headings:text-sm prose-p:my-2 prose-ul:my-2 prose-li:my-0.5 prose-strong:text-emerald-400 prose-code:text-emerald-300 prose-code:bg-[#27272a] prose-code:px-1 prose-code:py-0.5 prose-code:rounded'
-                              : 'prose-slate text-[#18181b] prose-headings:text-[#17171c] prose-headings:font-bold prose-headings:text-sm prose-p:my-2 prose-ul:my-2 prose-li:my-0.5 prose-strong:text-[#003c33] prose-code:text-[#003c33] prose-code:bg-[#e4e4e7] prose-code:px-1 prose-code:py-0.5 prose-code:rounded'
-                          }`}
-                        >
-                          <ReactMarkdown
-                            remarkPlugins={[remarkGfm]}
-                            components={{
-                              code: CodeBlock,
-                              a: ({ href, children, ...props }) => {
-                                if (href?.startsWith('#jump-')) {
-                                  const ts = href.replace('#jump-', '')
-                                  return (
-                                    <button
-                                      type="button"
-                                      onClick={() => seekToTimestamp(ts)}
-                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md bg-[#003c33]/50 text-emerald-300 text-xs font-mono font-medium hover:bg-[#003c33]/80 transition-colors border border-emerald-500/30 cursor-pointer align-baseline"
-                                      title={`Jump to ${ts}`}
-                                    >
-                                      <Play className="w-2.5 h-2.5 fill-current" />
-                                      <span>{ts}</span>
-                                    </button>
-                                  )
-                                }
-                                return (
-                                  <a href={href} target="_blank" rel="noreferrer" {...props}>
-                                    {children}
-                                  </a>
-                                )
-                              },
-                            }}
-                          >
-                            {convertTimestampsToLinks(item.answer)}
-                          </ReactMarkdown>
-                        </div>
-
-                        {/* Agent Tool Calls Execution Trace */}
-                        {item.tool_trace && item.tool_trace.length > 0 && (
-                          <div
-                            className={`pt-2.5 border-t space-y-1.5 ${
-                              isDark ? 'border-[#27272a]' : 'border-[#e4e4e7]'
-                            }`}
-                          >
-                            <div className="flex items-center gap-1.5 text-[10px] font-mono text-amber-500 font-semibold">
-                              <Terminal className="w-3 h-3 shrink-0" />
-                              <span>Tools Executed ({item.tool_trace.length}):</span>
-                            </div>
-                            <div className="flex flex-col gap-1">
-                              {item.tool_trace.map((trace, idx) => (
-                                <code
-                                  key={idx}
-                                  className={`text-[10px] font-mono px-2 py-1 rounded border truncate ${
-                                    isDark
-                                      ? 'bg-[#121216] border-[#27272a] text-zinc-300'
-                                      : 'bg-zinc-100 border-zinc-200 text-zinc-700'
-                                  }`}
-                                  title={trace}
-                                >
-                                  {idx + 1}. {trace}
-                                </code>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Grounded RAG Citations */}
-                        {item.cited_files && item.cited_files.length > 0 && (
-                          <div
-                            className={`pt-2.5 border-t flex items-center gap-1.5 flex-wrap ${
-                              isDark ? 'border-[#27272a]' : 'border-[#e4e4e7]'
-                            }`}
-                          >
-                            <span className="text-[10px] font-mono text-zinc-400 font-semibold">
-                              Cited Notes ({item.routed_count ?? item.cited_files.length}):
-                            </span>
-                            {item.cited_files.map((file) => (
-                              <button
-                                key={file}
-                                type="button"
-                                onClick={() => handleOpenCitedFile(file)}
-                                className="inline-flex items-center gap-1 text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors cursor-pointer group/cite"
-                                title={`Open "${file}" in Summary Notes`}
-                              >
-                                <FileText className="w-2.5 h-2.5 shrink-0 group-hover/cite:scale-110 transition-transform" />
-                                <span className="truncate max-w-[180px]">{file}</span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-
-                        <div className="flex justify-end pt-1">
-                          <span className="text-[10px] font-mono text-zinc-500">
-                            {item.created_at}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ))
-              )}
-
-              {/* Pending Loading State */}
-              {isPending && (
-                <div className="flex justify-start">
-                  <div
-                    className={`px-4 py-3 rounded-2xl rounded-tl-xs flex items-center gap-3 text-xs border animate-pulse ${
-                      isDark
-                        ? 'bg-[#17171c] border-[#27272a] text-zinc-300'
-                        : 'bg-[#f4f4f5] border-[#e4e4e7] text-[#18181b]'
-                    }`}
-                  >
-                    <Loader2 className="w-4 h-4 animate-spin text-emerald-500 shrink-0" />
-                    <div className="space-y-0.5">
-                      <p className="font-semibold text-[11px] text-emerald-500">
-                        Thinking...
-                      </p>
-                      <p className="font-mono text-[10px] text-zinc-400">
-                        {vaultChatMode === 'video'
-                          ? 'Analyzing video transcript...'
-                          : 'Searching vault & running tools...'}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div ref={messagesEndRef} />
-            </div>
-
-            {/* Sheet Input Form */}
-            <div
-              className={`p-4 border-t shrink-0 ${
-                isDark ? 'border-[#27272a] bg-[#141419]' : 'border-[#e4e4e7] bg-white'
-              }`}
-            >
-              <form onSubmit={handleSubmit} className="flex items-center gap-2">
-                <input
-                  ref={inputRef}
-                  type="text"
-                  value={inputQuery}
-                  onChange={(e) => setInputQuery(e.target.value)}
-                  placeholder={
-                    vaultChatMode === 'video'
-                      ? 'Ask a specific question about this video...'
-                      : 'Ask about your vault notes or search & summarize a video...'
-                  }
-                  disabled={isPending || (vaultChatMode === 'video' && !currentVideoId)}
-                  className={`flex-1 px-4 py-2.5 rounded-xl border text-xs focus:outline-none transition-all disabled:opacity-50 ${
-                    isDark
-                      ? 'bg-[#1c1c22] border-[#27272a] text-white placeholder-zinc-500 focus:border-emerald-500/50'
-                      : 'bg-[#f9f9fb] border-[#e4e4e7] text-[#18181b] placeholder-zinc-400 focus:border-[#17171c]'
-                  }`}
-                />
-
-                <button
-                  type="submit"
-                  disabled={
-                    !inputQuery.trim() ||
-                    isPending ||
-                    (vaultChatMode === 'video' && !currentVideoId)
-                  }
-                  className="p-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-semibold text-xs flex items-center justify-center transition-all cursor-pointer shadow-xs disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-                  title="Send message"
-                >
-                  {isPending ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Send className="w-4 h-4" />
-                  )}
-                </button>
-              </form>
-            </div>
+            {panelContent}
           </div>
         </div>
       )}

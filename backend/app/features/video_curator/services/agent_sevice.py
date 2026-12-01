@@ -6,13 +6,13 @@ vault catalog lookup, note reading, and physical Obsidian file persistence).
 """
 
 import logging
-from typing import List, Optional
+from typing import List, Optional, Sequence
 from google import genai
 from google.genai import types
 
 from app.core.config import settings
 from app.core.errors import LLMServiceError
-from app.features.video_curator.schemas import VaultChatResponse
+from app.features.video_curator.schemas import VaultChatMessage, VaultChatResponse
 from app.features.video_curator.services.llm_client import get_genai_client
 from app.features.video_curator.services.transcript_service import store_cached_transcript
 from app.features.video_curator.tools.obsidian_tool import (
@@ -25,15 +25,45 @@ from app.features.video_curator.tools.youtube_tool import fetch_youtube_transcri
 
 logger = logging.getLogger("level2_agent")
 
+MAX_WORKING_MEMORY_MESSAGES = 8
+
+
+def _build_conversation_contents(
+    user_message: str,
+    history: Optional[Sequence[VaultChatMessage]] = None,
+) -> list[types.Content]:
+    """Builds multi-turn Gemini Content list bounded by MAX_WORKING_MEMORY_MESSAGES."""
+    contents: list[types.Content] = []
+    if history:
+        recent_history = list(history)[-MAX_WORKING_MEMORY_MESSAGES:]
+        for msg in recent_history:
+            normalized_role = "model" if msg.role in ("model", "assistant") else "user"
+            contents.append(
+                types.Content(
+                    role=normalized_role,
+                    parts=[types.Part.from_text(text=msg.content)],
+                )
+            )
+
+    contents.append(
+        types.Content(
+            role="user",
+            parts=[types.Part.from_text(text=user_message)],
+        )
+    )
+    return contents
+
 
 def run_autonomous_curator_agent(
     user_message: str,
+    history: Optional[Sequence[VaultChatMessage]] = None,
     client: Optional[genai.Client] = None,
 ) -> VaultChatResponse:
     """Menjalankan Level 2 Tool-Using Agent untuk riset lintas vault maupun kurasi otonom.
 
     Args:
         user_message: Pertanyaan atau perintah bebas dari pengguna.
+        history: Riwayat percakapan ringan sebelumnya (sliding window).
         client: Opsional instance genai.Client (berguna untuk testing/mocking).
 
     Returns:
@@ -228,13 +258,21 @@ def run_autonomous_curator_agent(
         "   e) Panggil `save_note_to_obsidian(...)` dengan kategori yang sesuai.\n"
         "3. **Pencarian Saja:** Jika pengguna hanya meminta rekomendasi video tanpa minta dirangkum/disimpan, "
         "cukup panggil `search_youtube_videos` dan sajikan daftar rekomendasinya.\n"
-        "4. Selalu berikan jawaban akhir dalam bahasa Indonesia yang jelas, terstruktur, dan ringkas."
+        "4. **Multi-Turn Working Memory:** Gunakan riwayat percakapan sebelumnya untuk memahami referensi lanjutan "
+        "(seperti 'video kedua', 'catatan tadi', atau perbandingan topik sebelumnya). Jika butuh detail lengkap "
+        "dari catatan atau transkrip video yang dirujuk, tetap panggil tool `read_note_and_transcript` atau `get_video_transcript`.\n"
+        "5. Selalu berikan jawaban akhir dalam bahasa yang jelas, terstruktur, dan ringkas sesuai bahasa pengguna."
+    )
+
+    conversation_contents = _build_conversation_contents(
+        user_message=user_message,
+        history=history,
     )
 
     try:
         response = gen_client.models.generate_content(
             model=settings.GEMINI_MODEL,
-            contents=user_message,
+            contents=conversation_contents,
             config=types.GenerateContentConfig(
                 system_instruction=system_instruction,
                 tools=[
