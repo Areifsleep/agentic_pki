@@ -12,6 +12,7 @@ import {
   BrainCircuit,
   MessageSquare,
   ArrowRight,
+  Terminal,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
@@ -99,8 +100,8 @@ export function GlobalVaultChatSheet() {
 
   const starterSuggestions = [
     'Apa hubungan antara asynchronous I/O dan event loop starvation?',
-    'Rangkum konsep arsitektur dan trade-off utama dari video di vault saya',
-    'Bagaimana penerapan microservices dan task queue di backend?',
+    'Carikan video tutorial tentang FastAPI Dependency Injection, ambil yang terbaik, rangkum, dan simpan ke vault',
+    'Rangkum konsep arsitektur dan trade-off utama dari catatan di vault saya',
   ]
 
   // Reverse so oldest message appears at top and newest at bottom
@@ -117,7 +118,7 @@ export function GlobalVaultChatSheet() {
             ? 'bg-[#17171c] text-white hover:bg-[#27272a] border-[#27272a] shadow-black/40'
             : 'bg-white text-[#18181b] hover:bg-[#f4f4f5] border-[#e4e4e7] shadow-zinc-400/20'
         }`}
-        title="Tanya Seluruh Vault (Hierarchical Router RAG)"
+        title="Level 2 Agent Console (Tanya Vault & Kurasi Otonom)"
       >
         <Sparkles className="w-4 h-4 text-emerald-500 fill-emerald-500/20 animate-pulse" />
         <span className="text-xs font-semibold tracking-wide">Tanya Vault</span>
@@ -167,11 +168,11 @@ export function GlobalVaultChatSheet() {
                   <div className="flex items-center gap-2">
                     <h2 className="text-sm font-bold tracking-tight">Tanya Lintas Vault</h2>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-medium bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
-                      Hierarchical RAG
+                      Level 2 Agent
                     </span>
                   </div>
                   <p className={`text-[11px] truncate max-w-xs ${isDark ? 'text-zinc-400' : 'text-[#71717a]'}`}>
-                    Katalog catatan & transkrip asli video
+                    Tool-Calling RAG &amp; Kurasi YouTube Otonom
                   </p>
                 </div>
               </div>
@@ -216,16 +217,16 @@ export function GlobalVaultChatSheet() {
                   </div>
 
                   <div className="space-y-1.5 max-w-sm">
-                    <h3 className="text-sm font-bold">Dialog Berbasiskan Seluruh Vault</h3>
+                    <h3 className="text-sm font-bold">Dialog &amp; Eksekusi Agen Otonom</h3>
                     <p className={`text-xs leading-relaxed ${isDark ? 'text-zinc-400' : 'text-[#71717a]'}`}>
-                      AI akan menyaring catatan paling relevan dari hierarki folder Anda, lalu menggabungkannya dengan transkrip asli video untuk menjawab pertanyaan Anda secara mendalam.
+                      Tanyakan materi dari seluruh catatan Obsidian Vault Anda, atau perintahkan agen untuk mencari video YouTube baru, merangkum transkripnya, dan menyimpannya otomatis.
                     </p>
                   </div>
 
                   {/* Starter Chips */}
                   <div className="w-full space-y-2 pt-2">
                     <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 font-semibold block text-left">
-                      Contoh Pertanyaan:
+                      Contoh Perintah &amp; Pertanyaan:
                     </span>
                     {starterSuggestions.map((suggestion) => (
                       <button
@@ -311,6 +312,35 @@ export function GlobalVaultChatSheet() {
                           </ReactMarkdown>
                         </div>
 
+                        {/* Agent Tool Calls Execution Trace */}
+                        {item.tool_trace && item.tool_trace.length > 0 && (
+                          <div
+                            className={`pt-2.5 border-t space-y-1.5 ${
+                              isDark ? 'border-[#27272a]' : 'border-[#e4e4e7]'
+                            }`}
+                          >
+                            <div className="flex items-center gap-1.5 text-[10px] font-mono text-amber-500 font-semibold">
+                              <Terminal className="w-3 h-3 shrink-0" />
+                              <span>Agent Tool Calls Executed ({item.tool_trace.length}):</span>
+                            </div>
+                            <div className="flex flex-col gap-1">
+                              {item.tool_trace.map((trace, idx) => (
+                                <code
+                                  key={idx}
+                                  className={`text-[10px] font-mono px-2 py-1 rounded border truncate ${
+                                    isDark
+                                      ? 'bg-[#121216] border-[#27272a] text-zinc-300'
+                                      : 'bg-zinc-100 border-zinc-200 text-zinc-700'
+                                  }`}
+                                  title={trace}
+                                >
+                                  {idx + 1}. {trace}
+                                </code>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
                         {/* Grounded RAG Citations */}
                         {item.cited_files && item.cited_files.length > 0 && (
                           <div
@@ -319,7 +349,7 @@ export function GlobalVaultChatSheet() {
                             }`}
                           >
                             <span className="text-[10px] font-mono text-zinc-400 font-semibold">
-                              Sitasi Berkas:
+                              Sitasi Berkas ({item.routed_count ?? item.cited_files.length}):
                             </span>
                             {item.cited_files.map((file) => (
                               <button
@@ -347,7 +377,7 @@ export function GlobalVaultChatSheet() {
                 ))
               )}
 
-              {/* Pending Router RAG Loading State */}
+              {/* Pending Level 2 Agent Loading State */}
               {vaultChatMutation.isPending && (
                 <div className="flex justify-start">
                   <div
@@ -360,10 +390,10 @@ export function GlobalVaultChatSheet() {
                     <Loader2 className="w-4 h-4 animate-spin text-emerald-500 shrink-0" />
                     <div className="space-y-0.5">
                       <p className="font-semibold text-[11px] text-emerald-500">
-                        2-Stage Hierarchical Router RAG
+                        Level 2 Tool-Using Agent Active
                       </p>
                       <p className="font-mono text-[10px] text-zinc-400">
-                        Memfilter katalog vault & menyintesis catatan + transkrip asli...
+                        Menentukan &amp; mengeksekusi tools (Vault / YouTube)...
                       </p>
                     </div>
                   </div>
@@ -385,7 +415,7 @@ export function GlobalVaultChatSheet() {
                   type="text"
                   value={inputQuery}
                   onChange={(e) => setInputQuery(e.target.value)}
-                  placeholder="Tanyakan topik lintas video & catatan vault..."
+                  placeholder="Tanya isi vault atau suruh agen cari & rangkum video..."
                   disabled={vaultChatMutation.isPending}
                   className={`flex-1 px-4 py-2.5 rounded-xl border text-xs focus:outline-none transition-all ${
                     isDark

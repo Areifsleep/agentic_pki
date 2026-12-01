@@ -307,12 +307,11 @@ class VaultChatRequest(BaseModel):
 
 
 class VaultChatResponse(BaseModel):
-    """Response payload for POST /api/v1/vault/chat."""
-
-    success: bool = Field(default=True)
+    success: bool = True
     answer: str
     cited_files: list[str] = Field(default_factory=list)
     routed_count: int = 0
+    tool_trace: list[str] = Field(default_factory=list)
 
 
 class VideoQARequest(BaseModel):
