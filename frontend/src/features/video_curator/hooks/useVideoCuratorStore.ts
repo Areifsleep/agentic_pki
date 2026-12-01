@@ -95,6 +95,8 @@ interface VideoCuratorState {
   isVaultChatOpen: boolean
   setIsVaultChatOpen: (open: boolean) => void
   toggleVaultChat: (open?: boolean) => void
+  vaultChatMode: 'video' | 'vault'
+  setVaultChatMode: (mode: 'video' | 'vault') => void
   vaultSettings: VaultSettings | null
   setVaultSettings: (settings: VaultSettings | null) => void
 
@@ -252,6 +254,8 @@ export const useVideoCuratorStore = create<VideoCuratorState>((set) => ({
   setIsVaultChatOpen: (isVaultChatOpen) => set({ isVaultChatOpen }),
   toggleVaultChat: (open) =>
     set((state) => ({ isVaultChatOpen: open ?? !state.isVaultChatOpen })),
+  vaultChatMode: 'vault',
+  setVaultChatMode: (vaultChatMode) => set({ vaultChatMode }),
   vaultSettings: null,
   setVaultSettings: (vaultSettings) => set({ vaultSettings }),
 

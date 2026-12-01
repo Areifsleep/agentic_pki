@@ -13,12 +13,17 @@ import {
   MessageSquare,
   ArrowRight,
   Terminal,
+  Video,
+  Layers,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
 import { extractVideoId } from '@/lib/utils'
 import { useVideoCuratorStore } from '../hooks/useVideoCuratorStore'
-import { useVaultChatMutation } from '../hooks/useVideoCuratorMutations'
+import {
+  useVaultChatMutation,
+  useVideoQAMutation,
+} from '../hooks/useVideoCuratorMutations'
 import { useTheme } from '../hooks/useTheme'
 import { CodeBlock } from './CodeBlock'
 
@@ -31,8 +36,15 @@ export function GlobalVaultChatSheet() {
   const {
     isVaultChatOpen,
     setIsVaultChatOpen,
+    vaultChatMode,
+    setVaultChatMode,
     vaultChatHistory,
     clearVaultChat,
+    qaHistory,
+    clearQAHistory,
+    activeDraft,
+    activeNote,
+    videoUrl,
     setActiveNote,
     setActiveStage,
     setVideoUrl,
@@ -41,34 +53,52 @@ export function GlobalVaultChatSheet() {
 
   const { isDark } = useTheme()
   const vaultChatMutation = useVaultChatMutation()
+  const videoQAMutation = useVideoQAMutation()
 
   const [inputQuery, setInputQuery] = useState('')
   const messagesEndRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
+
+  const currentVideoId =
+    activeDraft?.video_id ||
+    activeNote?.video_id ||
+    (videoUrl.trim() ? extractVideoId(videoUrl.trim()) : null)
+
+  const isPending =
+    vaultChatMode === 'video' ? videoQAMutation.isPending : vaultChatMutation.isPending
 
   // Auto-scroll to bottom on new messages
   useEffect(() => {
     if (isVaultChatOpen) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
     }
-  }, [vaultChatHistory, isVaultChatOpen, vaultChatMutation.isPending])
+  }, [vaultChatHistory, qaHistory, vaultChatMode, isVaultChatOpen, isPending])
 
-  // Focus input when sheet opens
+  // Focus input when sheet opens or mode switches
   useEffect(() => {
     if (isVaultChatOpen) {
       setTimeout(() => {
         inputRef.current?.focus()
       }, 150)
     }
-  }, [isVaultChatOpen])
+  }, [isVaultChatOpen, vaultChatMode])
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault()
     const trimmed = inputQuery.trim()
-    if (!trimmed || vaultChatMutation.isPending) return
+    if (!trimmed || isPending) return
 
-    setInputQuery('')
-    vaultChatMutation.mutate({ question: trimmed })
+    if (vaultChatMode === 'video') {
+      if (!currentVideoId) return
+      setInputQuery('')
+      videoQAMutation.mutate({
+        video_id: currentVideoId,
+        question: trimmed,
+      })
+    } else {
+      setInputQuery('')
+      vaultChatMutation.mutate({ question: trimmed })
+    }
   }
 
   const handleOpenCitedFile = async (filePath: string) => {
@@ -82,7 +112,7 @@ export function GlobalVaultChatSheet() {
           setVideoUrl(`https://www.youtube.com/watch?v=${vid}`)
         }
         setActiveNote({
-          title: res.data.title || filePath.split('/').pop()?.replace('.md', '') || 'Catatan Vault',
+          title: res.data.title || filePath.split('/').pop()?.replace('.md', '') || 'Vault Note',
           category: filePath.includes('/') ? filePath.split('/')[0] : 'General',
           content: res.data.content,
           file_path: res.data.file_path,
@@ -91,21 +121,23 @@ export function GlobalVaultChatSheet() {
         })
         setActiveStage('curate')
         setIsVaultChatOpen(false)
-        toast.success(`Membuka "${res.data.title || filePath}" di Reading Sanctuary!`)
+        toast.success(`Opened "${res.data.title || filePath}" in Summary Notes`)
       }
     } catch {
-      toast.error(`Tidak dapat membuka berkas "${filePath}" dari Obsidian Vault.`)
+      toast.error(`Unable to open "${filePath}" from your Obsidian Vault.`)
     }
   }
 
   const starterSuggestions = [
-    'Apa hubungan antara asynchronous I/O dan event loop starvation?',
-    'Carikan video tutorial tentang FastAPI Dependency Injection, ambil yang terbaik, rangkum, dan simpan ke vault',
-    'Rangkum konsep arsitektur dan trade-off utama dari catatan di vault saya',
+    'How does asynchronous I/O relate to event loop starvation?',
+    'Find a tutorial video on FastAPI Dependency Injection, summarize the best one, and save it to my vault',
+    'Summarize the core architecture concepts and trade-offs from my vault notes',
   ]
 
-  // Reverse so oldest message appears at top and newest at bottom
-  const orderedHistory = [...vaultChatHistory].reverse()
+  // Reverse vault chat history so oldest message appears at top and newest at bottom
+  const orderedVaultHistory = [...vaultChatHistory].reverse()
+  const totalCount =
+    vaultChatMode === 'video' ? qaHistory.length : vaultChatHistory.length
 
   return (
     <>
@@ -118,17 +150,17 @@ export function GlobalVaultChatSheet() {
             ? 'bg-[#17171c] text-white hover:bg-[#27272a] border-[#27272a] shadow-black/40'
             : 'bg-white text-[#18181b] hover:bg-[#f4f4f5] border-[#e4e4e7] shadow-zinc-400/20'
         }`}
-        title="Level 2 Agent Console (Tanya Vault & Kurasi Otonom)"
+        title="Ask Video or All Vault"
       >
-        <Sparkles className="w-4 h-4 text-emerald-500 fill-emerald-500/20 animate-pulse" />
-        <span className="text-xs font-semibold tracking-wide">Tanya Vault</span>
-        {vaultChatHistory.length > 0 && (
+        <Sparkles className="w-4 h-4 text-emerald-500 fill-emerald-500/20" />
+        <span className="text-xs font-semibold tracking-wide">Ask Vault</span>
+        {vaultChatHistory.length + qaHistory.length > 0 && (
           <span
             className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
               isDark ? 'bg-emerald-500/20 text-emerald-400' : 'bg-emerald-100 text-emerald-700'
             }`}
           >
-            {vaultChatHistory.length}
+            {vaultChatHistory.length + qaHistory.length}
           </span>
         )}
       </button>
@@ -152,61 +184,178 @@ export function GlobalVaultChatSheet() {
           >
             {/* Sheet Header */}
             <div
-              className={`px-5 py-4 border-b flex items-center justify-between shrink-0 ${
+              className={`px-5 py-3.5 border-b space-y-3 shrink-0 ${
                 isDark ? 'border-[#27272a] bg-[#141419]' : 'border-[#e4e4e7] bg-[#f9f9fb]'
               }`}
             >
-              <div className="flex items-center gap-2.5">
-                <div
-                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                    isDark ? 'bg-[#27272a] text-emerald-400' : 'bg-emerald-50 text-emerald-600 border border-emerald-200'
-                  }`}
-                >
-                  <BrainCircuit className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-sm font-bold tracking-tight">Tanya Lintas Vault</h2>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-medium bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
-                      Level 2 Agent
-                    </span>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                      isDark ? 'bg-[#27272a] text-emerald-400' : 'bg-emerald-50 text-emerald-600 border border-emerald-200'
+                    }`}
+                  >
+                    <BrainCircuit className="w-4 h-4" />
                   </div>
-                  <p className={`text-[11px] truncate max-w-xs ${isDark ? 'text-zinc-400' : 'text-[#71717a]'}`}>
-                    Tool-Calling RAG &amp; Kurasi YouTube Otonom
-                  </p>
+                  <div>
+                    <h2 className="text-sm font-bold tracking-tight">StudyTube Assistant</h2>
+                    <p className={`text-[11px] truncate max-w-xs ${isDark ? 'text-zinc-400' : 'text-[#71717a]'}`}>
+                      {vaultChatMode === 'video'
+                        ? currentVideoId
+                          ? `Ask Video • ${currentVideoId}`
+                          : 'Ask Video • No active video'
+                        : 'Search & ask across your entire Obsidian Vault'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  {totalCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        vaultChatMode === 'video' ? clearQAHistory() : clearVaultChat()
+                      }
+                      className={`p-2 rounded-lg transition-colors cursor-pointer ${
+                        isDark ? 'text-zinc-400 hover:text-rose-400 hover:bg-[#27272a]' : 'text-zinc-500 hover:text-rose-600 hover:bg-[#f4f4f5]'
+                      }`}
+                      title="Clear conversation history"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setIsVaultChatOpen(false)}
+                    className={`p-2 rounded-lg transition-colors cursor-pointer ${
+                      isDark ? 'text-zinc-400 hover:text-white hover:bg-[#27272a]' : 'text-zinc-500 hover:text-[#18181b] hover:bg-[#f4f4f5]'
+                    }`}
+                    title="Close assistant"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1">
-                {vaultChatHistory.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={clearVaultChat}
-                    className={`p-2 rounded-lg transition-colors cursor-pointer ${
-                      isDark ? 'text-zinc-400 hover:text-rose-400 hover:bg-[#27272a]' : 'text-zinc-500 hover:text-rose-600 hover:bg-[#f4f4f5]'
-                    }`}
-                    title="Bersihkan riwayat percakapan"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
+              {/* Unified Mode Tabs: [ Current Video | All Vault ] */}
+              <div
+                className={`grid grid-cols-2 gap-1 p-1 rounded-xl border ${
+                  isDark ? 'bg-[#17171c] border-[#27272a]' : 'bg-[#f4f4f5] border-[#e4e4e7]'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setVaultChatMode('video')}
+                  className={`py-1.5 px-3 rounded-lg text-xs font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                    vaultChatMode === 'video'
+                      ? isDark
+                        ? 'bg-[#27272a] text-white shadow-xs font-semibold'
+                        : 'bg-white text-[#18181b] shadow-xs font-semibold'
+                      : isDark
+                        ? 'text-zinc-400 hover:text-white'
+                        : 'text-[#71717a] hover:text-[#18181b]'
+                  }`}
+                >
+                  <Video className="w-3.5 h-3.5" />
+                  <span>Current Video</span>
+                  {qaHistory.length > 0 && (
+                    <span className="text-[10px] font-mono opacity-75">({qaHistory.length})</span>
+                  )}
+                </button>
 
                 <button
                   type="button"
-                  onClick={() => setIsVaultChatOpen(false)}
-                  className={`p-2 rounded-lg transition-colors cursor-pointer ${
-                    isDark ? 'text-zinc-400 hover:text-white hover:bg-[#27272a]' : 'text-zinc-500 hover:text-[#18181b] hover:bg-[#f4f4f5]'
+                  onClick={() => setVaultChatMode('vault')}
+                  className={`py-1.5 px-3 rounded-lg text-xs font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                    vaultChatMode === 'vault'
+                      ? isDark
+                        ? 'bg-[#27272a] text-white shadow-xs font-semibold'
+                        : 'bg-white text-[#18181b] shadow-xs font-semibold'
+                      : isDark
+                        ? 'text-zinc-400 hover:text-white'
+                        : 'text-[#71717a] hover:text-[#18181b]'
                   }`}
-                  title="Tutup sheet"
                 >
-                  <X className="w-4 h-4" />
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>All Vault</span>
+                  {vaultChatHistory.length > 0 && (
+                    <span className="text-[10px] font-mono opacity-75">
+                      ({vaultChatHistory.length})
+                    </span>
+                  )}
                 </button>
               </div>
             </div>
 
             {/* Sheet Message Area */}
             <div className="flex-1 overflow-y-auto p-5 space-y-5">
-              {orderedHistory.length === 0 ? (
+              {vaultChatMode === 'video' ? (
+                qaHistory.length === 0 ? (
+                  <div className="h-full flex flex-col items-center justify-center text-center p-4 space-y-3">
+                    <div
+                      className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-xs ${
+                        isDark ? 'bg-[#17171c] border border-[#27272a]' : 'bg-[#f4f4f5] border border-[#e4e4e7]'
+                      }`}
+                    >
+                      <Video className="w-6 h-6 text-emerald-500" />
+                    </div>
+                    <div className="space-y-1.5 max-w-sm">
+                      <h3 className="text-sm font-bold">ASK VIDEO</h3>
+                      <p className={`text-xs leading-relaxed ${isDark ? 'text-zinc-400' : 'text-[#71717a]'}`}>
+                        {currentVideoId
+                          ? 'Ask a specific question about this video and jump directly to the relevant timestamp.'
+                          : 'Paste a YouTube link in the top search bar or open a note to ask questions about a specific video.'}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  qaHistory.map((item) => (
+                    <div key={item.id} className="space-y-2.5">
+                      {/* User Question */}
+                      <div className="flex justify-end">
+                        <div
+                          className={`px-4 py-2.5 rounded-2xl rounded-tr-xs max-w-[85%] text-xs shadow-xs font-medium ${
+                            isDark ? 'bg-white text-black' : 'bg-zinc-900 text-white'
+                          }`}
+                        >
+                          {item.question}
+                        </div>
+                      </div>
+
+                      {/* Agent Answer */}
+                      <div className="flex justify-start">
+                        <div
+                          className={`w-full max-w-[95%] border rounded-2xl rounded-tl-xs p-4 space-y-2.5 shadow-xs ${
+                            isDark
+                              ? 'bg-[#17171c] border-[#27272a] text-zinc-200'
+                              : 'bg-[#f9f9fb] border-[#e4e4e7] text-[#18181b]'
+                          }`}
+                        >
+                          <div className="prose prose-slate max-w-none text-xs leading-relaxed dark:prose-invert">
+                            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                              {item.answer}
+                            </ReactMarkdown>
+                          </div>
+                          {item.timestamp_reference && (
+                            <div className="pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => seekToTimestamp(item.timestamp_reference!)}
+                                className="inline-flex items-center gap-1 text-[10px] font-mono px-2.5 py-1 rounded-full bg-[#003c33]/50 text-emerald-300 border border-emerald-500/40 hover:bg-[#003c33]/80 transition-colors cursor-pointer group/jump"
+                                title="Jump to this timestamp in the video"
+                              >
+                                <Play className="w-2.5 h-2.5 fill-current group-hover/jump:scale-110 transition-transform" />
+                                <span>Jump {item.timestamp_reference}</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )
+              ) : orderedVaultHistory.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center p-4 space-y-4">
                   <div
                     className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-xs ${
@@ -217,16 +366,16 @@ export function GlobalVaultChatSheet() {
                   </div>
 
                   <div className="space-y-1.5 max-w-sm">
-                    <h3 className="text-sm font-bold">Dialog &amp; Eksekusi Agen Otonom</h3>
+                    <h3 className="text-sm font-bold">Ask Across Your Vault</h3>
                     <p className={`text-xs leading-relaxed ${isDark ? 'text-zinc-400' : 'text-[#71717a]'}`}>
-                      Tanyakan materi dari seluruh catatan Obsidian Vault Anda, atau perintahkan agen untuk mencari video YouTube baru, merangkum transkripnya, dan menyimpannya otomatis.
+                      Ask questions grounded in your Obsidian Vault notes, or ask the assistant to find, summarize, and save new YouTube videos.
                     </p>
                   </div>
 
                   {/* Starter Chips */}
                   <div className="w-full space-y-2 pt-2">
                     <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 font-semibold block text-left">
-                      Contoh Perintah &amp; Pertanyaan:
+                      Suggested Prompts:
                     </span>
                     {starterSuggestions.map((suggestion) => (
                       <button
@@ -249,7 +398,7 @@ export function GlobalVaultChatSheet() {
                   </div>
                 </div>
               ) : (
-                orderedHistory.map((item) => (
+                orderedVaultHistory.map((item) => (
                   <div key={item.id} className="space-y-3">
                     {/* User Question */}
                     <div className="flex justify-end">
@@ -257,7 +406,7 @@ export function GlobalVaultChatSheet() {
                         className={`px-4 py-2.5 rounded-2xl rounded-tr-xs max-w-[85%] text-xs shadow-xs font-medium ${
                           isDark
                             ? 'bg-white text-black'
-                            : 'bg-[#17171c] text-white'
+                            : 'bg-zinc-900 text-white'
                         }`}
                       >
                         {item.question}
@@ -273,7 +422,6 @@ export function GlobalVaultChatSheet() {
                             : 'bg-[#f9f9fb] border-[#e4e4e7] text-[#18181b]'
                         }`}
                       >
-                        {/* Markdown Formatted Answer - Free of Raw Markdown Asterisks */}
                         <div
                           className={`prose max-w-none text-xs leading-relaxed ${
                             isDark
@@ -293,7 +441,7 @@ export function GlobalVaultChatSheet() {
                                       type="button"
                                       onClick={() => seekToTimestamp(ts)}
                                       className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md bg-[#003c33]/50 text-emerald-300 text-xs font-mono font-medium hover:bg-[#003c33]/80 transition-colors border border-emerald-500/30 cursor-pointer align-baseline"
-                                      title={`Putar video tepat di ${ts}`}
+                                      title={`Jump to ${ts}`}
                                     >
                                       <Play className="w-2.5 h-2.5 fill-current" />
                                       <span>{ts}</span>
@@ -321,7 +469,7 @@ export function GlobalVaultChatSheet() {
                           >
                             <div className="flex items-center gap-1.5 text-[10px] font-mono text-amber-500 font-semibold">
                               <Terminal className="w-3 h-3 shrink-0" />
-                              <span>Agent Tool Calls Executed ({item.tool_trace.length}):</span>
+                              <span>Tools Executed ({item.tool_trace.length}):</span>
                             </div>
                             <div className="flex flex-col gap-1">
                               {item.tool_trace.map((trace, idx) => (
@@ -349,7 +497,7 @@ export function GlobalVaultChatSheet() {
                             }`}
                           >
                             <span className="text-[10px] font-mono text-zinc-400 font-semibold">
-                              Sitasi Berkas ({item.routed_count ?? item.cited_files.length}):
+                              Cited Notes ({item.routed_count ?? item.cited_files.length}):
                             </span>
                             {item.cited_files.map((file) => (
                               <button
@@ -357,7 +505,7 @@ export function GlobalVaultChatSheet() {
                                 type="button"
                                 onClick={() => handleOpenCitedFile(file)}
                                 className="inline-flex items-center gap-1 text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors cursor-pointer group/cite"
-                                title={`Buka "${file}" di Reading Sanctuary`}
+                                title={`Open "${file}" in Summary Notes`}
                               >
                                 <FileText className="w-2.5 h-2.5 shrink-0 group-hover/cite:scale-110 transition-transform" />
                                 <span className="truncate max-w-[180px]">{file}</span>
@@ -377,8 +525,8 @@ export function GlobalVaultChatSheet() {
                 ))
               )}
 
-              {/* Pending Level 2 Agent Loading State */}
-              {vaultChatMutation.isPending && (
+              {/* Pending Loading State */}
+              {isPending && (
                 <div className="flex justify-start">
                   <div
                     className={`px-4 py-3 rounded-2xl rounded-tl-xs flex items-center gap-3 text-xs border animate-pulse ${
@@ -390,10 +538,12 @@ export function GlobalVaultChatSheet() {
                     <Loader2 className="w-4 h-4 animate-spin text-emerald-500 shrink-0" />
                     <div className="space-y-0.5">
                       <p className="font-semibold text-[11px] text-emerald-500">
-                        Level 2 Tool-Using Agent Active
+                        Thinking...
                       </p>
                       <p className="font-mono text-[10px] text-zinc-400">
-                        Menentukan &amp; mengeksekusi tools (Vault / YouTube)...
+                        {vaultChatMode === 'video'
+                          ? 'Analyzing video transcript...'
+                          : 'Searching vault & running tools...'}
                       </p>
                     </div>
                   </div>
@@ -415,9 +565,13 @@ export function GlobalVaultChatSheet() {
                   type="text"
                   value={inputQuery}
                   onChange={(e) => setInputQuery(e.target.value)}
-                  placeholder="Tanya isi vault atau suruh agen cari & rangkum video..."
-                  disabled={vaultChatMutation.isPending}
-                  className={`flex-1 px-4 py-2.5 rounded-xl border text-xs focus:outline-none transition-all ${
+                  placeholder={
+                    vaultChatMode === 'video'
+                      ? 'Ask a specific question about this video...'
+                      : 'Ask about your vault notes or search & summarize a video...'
+                  }
+                  disabled={isPending || (vaultChatMode === 'video' && !currentVideoId)}
+                  className={`flex-1 px-4 py-2.5 rounded-xl border text-xs focus:outline-none transition-all disabled:opacity-50 ${
                     isDark
                       ? 'bg-[#1c1c22] border-[#27272a] text-white placeholder-zinc-500 focus:border-emerald-500/50'
                       : 'bg-[#f9f9fb] border-[#e4e4e7] text-[#18181b] placeholder-zinc-400 focus:border-[#17171c]'
@@ -426,11 +580,15 @@ export function GlobalVaultChatSheet() {
 
                 <button
                   type="submit"
-                  disabled={!inputQuery.trim() || vaultChatMutation.isPending}
+                  disabled={
+                    !inputQuery.trim() ||
+                    isPending ||
+                    (vaultChatMode === 'video' && !currentVideoId)
+                  }
                   className="p-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-semibold text-xs flex items-center justify-center transition-all cursor-pointer shadow-xs disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-                  title="Kirim Pertanyaan"
+                  title="Send message"
                 >
-                  {vaultChatMutation.isPending ? (
+                  {isPending ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <Send className="w-4 h-4" />

@@ -29,27 +29,25 @@ export function MinimalistRail({ backendOnline }: MinimalistRailProps) {
     id: ActiveStage
     label: string
     icon: typeof Home
-    badge?: string
   }[] = [
     {
       id: 'home',
-      label: 'Home Feed',
+      label: 'Home',
       icon: Home,
     },
     {
       id: 'curate',
-      label: 'Command Deck',
+      label: 'Workspace',
       icon: Sparkles,
-      badge: 'Active AI',
     },
     {
       id: 'vault',
-      label: 'My Vault',
+      label: 'Vault',
       icon: Layers,
     },
     {
       id: 'focus',
-      label: 'Focus Studio',
+      label: 'Focus',
       icon: Target,
     },
     {
@@ -187,20 +185,6 @@ export function MinimalistRail({ backendOnline }: MinimalistRailProps) {
                     {item.label}
                   </span>
                 </div>
-
-                {item.badge && (
-                  <span
-                    className={`px-1.5 py-0.5 rounded text-[9px] font-mono shrink-0 uppercase font-semibold ${
-                      active
-                        ? 'bg-emerald-500 text-black'
-                        : isDark
-                          ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-800/40'
-                          : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                    }`}
-                  >
-                    {item.badge}
-                  </span>
-                )}
               </button>
             )
           })}
