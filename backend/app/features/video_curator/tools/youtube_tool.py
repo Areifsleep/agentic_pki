@@ -15,7 +15,9 @@ from youtube_transcript_api import (
     YouTubeTranscriptApi,
     YouTubeTranscriptApiException,
 )
+from youtube_transcript_api.proxies import GenericProxyConfig
 
+from app.core.config import settings
 from app.core.errors import InvalidYouTubeURLError, TranscriptUnavailableError
 
 # Regex to capture the 11-character YouTube video ID across standard, short, shorts, and embed URLs
@@ -93,10 +95,59 @@ def extract_video_id(url_or_id: str) -> str:
     )
 
 
+def _parse_timestamp_seconds(ts: str) -> float:
+    """Converts [MM:SS] or [HH:MM:SS] timestamp string to seconds."""
+    parts = [int(p) for p in ts.split(":") if p.isdigit()]
+    if len(parts) == 2:
+        return float(parts[0] * 60 + parts[1])
+    if len(parts) == 3:
+        return float(parts[0] * 3600 + parts[1] * 60 + parts[2])
+    return 0.0
+
+
+def _load_transcript_from_disk(video_id: str) -> Optional[TranscriptResult]:
+    """Reads cached raw transcript from Vault/_transcripts/<video_id>.txt if valid."""
+    try:
+        local_tr_file = settings.curator_vault_path / "_transcripts" / f"{video_id}.txt"
+        if not local_tr_file.exists() or not local_tr_file.is_file():
+            return None
+        raw_disk_text = local_tr_file.read_text(encoding="utf-8").strip()
+        if not raw_disk_text or raw_disk_text.startswith("---"):
+            return None
+    except Exception:
+        return None
+
+    snippets: List[TranscriptSnippet] = []
+    plain_parts: List[str] = []
+    for line in raw_disk_text.splitlines():
+        ts_match = re.match(r"^\[([\d:]+)\]\s*(.*)$", line.strip())
+        if ts_match:
+            start_sec = _parse_timestamp_seconds(ts_match.group(1))
+            clean_line = ts_match.group(2).strip()
+        else:
+            start_sec = 0.0
+            clean_line = line.strip()
+        if clean_line:
+            snippets.append(TranscriptSnippet(text=clean_line, start=start_sec, duration=0.0))
+            plain_parts.append(clean_line)
+
+    if not plain_parts:
+        return None
+
+    return TranscriptResult(
+        video_id=video_id,
+        language="cached",
+        snippets=snippets,
+        formatted_text=raw_disk_text,
+        plain_text=" ".join(plain_parts),
+    )
+
+
 def fetch_youtube_transcript(
     url_or_id: str,
     languages: Sequence[str] = ("id", "en"),
     api_client: Optional[YouTubeTranscriptApi] = None,
+    force_refresh: bool = False,
 ) -> TranscriptResult:
     """Deterministically extracts transcript subtitles for a given YouTube video.
 
@@ -106,6 +157,7 @@ def fetch_youtube_transcript(
         url_or_id: YouTube URL or 11-character video ID.
         languages: Iterable of language codes to attempt in priority order.
         api_client: Optional YouTubeTranscriptApi instance for dependency injection.
+        force_refresh: If True, bypasses local disk cache and fetches from YouTube.
 
     Returns:
         TranscriptResult containing snippets, formatted timestamped text, and plain text.
@@ -115,7 +167,24 @@ def fetch_youtube_transcript(
         TranscriptUnavailableError: If subtitles are missing, disabled, or video is unavailable.
     """
     video_id = extract_video_id(url_or_id)
-    client = api_client or YouTubeTranscriptApi()
+
+    if api_client is None and not force_refresh:
+        disk_cached = _load_transcript_from_disk(video_id)
+        if disk_cached is not None:
+            return disk_cached
+
+    proxy_url = settings.YOUTUBE_PROXY_URL.strip()
+    if api_client is not None:
+        client = api_client
+    elif proxy_url:
+        client = YouTubeTranscriptApi(
+            proxy_config=GenericProxyConfig(
+                http_url=proxy_url,
+                https_url=proxy_url,
+            )
+        )
+    else:
+        client = YouTubeTranscriptApi()
 
 # resolved_lang set above
     try:
