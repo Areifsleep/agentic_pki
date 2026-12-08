@@ -5,6 +5,7 @@ and local Obsidian Vault interactions.
 """
 
 from pathlib import Path
+from typing import Optional
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app.core.config import settings, update_vault_config
@@ -49,6 +50,8 @@ from app.features.video_curator.tools.obsidian_tool import (
 )
 
 from app.features.video_curator.services.agent_sevice import run_autonomous_curator_agent
+from app.features.video_curator.services.transcript_service import get_cached_transcript
+from app.features.video_curator.tools.youtube_tool import extract_video_id, fetch_youtube_transcript
 
 router = APIRouter(prefix="/api/v1/video", tags=["Video Curator"])
 vault_router = APIRouter(prefix="/api/v1/vault", tags=["Obsidian Vault"])
@@ -124,6 +127,33 @@ async def video_quiz(payload: VideoQuizRequest) -> VideoQuizResponse:
 
 
 
+def _resolve_raw_transcript(payload: SaveVaultRequest) -> Optional[str]:
+    """Ensures Markdown notes are never persisted as raw transcripts in _transcripts/."""
+    raw_transcript = (payload.transcript_text or "").strip()
+
+    if raw_transcript and not raw_transcript.lstrip().startswith("---"):
+        return raw_transcript
+
+    vid = payload.video_id
+    if not vid:
+        try:
+            vid = extract_video_id(payload.content)
+        except Exception:
+            vid = None
+
+    if not vid:
+        return None
+
+    cached = get_cached_transcript(vid)
+    if cached:
+        return cached.formatted_text
+
+    try:
+        return fetch_youtube_transcript(vid).formatted_text
+    except Exception:
+        return None
+
+
 @vault_router.post(
     "/save",
     response_model=SaveVaultResponse,
@@ -133,13 +163,15 @@ async def video_quiz(payload: VideoQuizRequest) -> VideoQuizResponse:
 )
 def save_vault_note(payload: SaveVaultRequest) -> SaveVaultResponse:
     """Persistensi berkas markdown yang telah ditinjau ke Obsidian Vault."""
+    raw_transcript = _resolve_raw_transcript(payload)
+
     res = save_markdown_to_vault(
         vault_path=settings.curator_vault_path,
         category=payload.category,
         title=payload.title,
         content=payload.content,
         video_id=payload.video_id,
-        transcript_text=payload.transcript_text,
+        transcript_text=raw_transcript,
         index_summary=payload.index_summary,
         tags=payload.tags,
         quiz_data=payload.quiz_data,
