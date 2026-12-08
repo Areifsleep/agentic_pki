@@ -143,6 +143,15 @@ interface VideoCuratorState {
   vaultChatHistory: VaultChatItem[]
   addVaultChatItem: (item: VaultChatItem) => void
   clearVaultChat: () => void
+  streamingVaultQuestion: string | null
+  streamingVaultAnswer: string
+  streamingToolStatus: string | null
+  setStreamingVaultState: (patch: {
+    question?: string | null
+    answer?: string
+    toolStatus?: string | null
+  }) => void
+  resetStreamingVaultState: () => void
 
   // Actions
   setStatus: (status: AgentStatus) => void
@@ -320,6 +329,24 @@ export const useVideoCuratorStore = create<VideoCuratorState>((set) => ({
   addVaultChatItem: (item) =>
     set((state) => ({ vaultChatHistory: [item, ...state.vaultChatHistory] })),
   clearVaultChat: () => set({ vaultChatHistory: [] }),
+  streamingVaultQuestion: null,
+  streamingVaultAnswer: '',
+  streamingToolStatus: null,
+  setStreamingVaultState: (patch) =>
+    set((state) => ({
+      streamingVaultQuestion:
+        patch.question !== undefined ? patch.question : state.streamingVaultQuestion,
+      streamingVaultAnswer:
+        patch.answer !== undefined ? patch.answer : state.streamingVaultAnswer,
+      streamingToolStatus:
+        patch.toolStatus !== undefined ? patch.toolStatus : state.streamingToolStatus,
+    })),
+  resetStreamingVaultState: () =>
+    set({
+      streamingVaultQuestion: null,
+      streamingVaultAnswer: '',
+      streamingToolStatus: null,
+    }),
 
   setStatus: (status) => set({ status }),
   setVideoUrl: (videoUrl) => set({ videoUrl }),
