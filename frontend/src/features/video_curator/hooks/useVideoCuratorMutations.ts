@@ -297,7 +297,8 @@ export function useGenerateQueryVariationsMutation() {
 // Vault-Wide Multi-Note Chat Mutation
 // File: frontend/src/features/video_curator/hooks/useVideoCuratorMutations.ts
 export function useVaultChatMutation() {
-  const { addVaultChatItem } = useVideoCuratorStore()
+  const { addVaultChatItem, setStreamingVaultState, resetStreamingVaultState } =
+    useVideoCuratorStore()
   const queryClient = useQueryClient()
 
   return useMutation({
@@ -312,13 +313,92 @@ export function useVaultChatMutation() {
           { role: 'model' as const, content: item.answer },
         ])
       }
-      const res = await api.post<VaultChatResponse>('/api/v1/vault/chat', {
+
+      setStreamingVaultState({
         question: payload.question,
-        history,
+        answer: '',
+        toolStatus: 'Thinking...',
       })
-      return { ...res.data, question: payload.question }
+
+      const baseUrl = api.defaults.baseURL || 'http://localhost:8000'
+      const response = await fetch(`${baseUrl}/api/v1/vault/chat/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: payload.question,
+          history,
+        }),
+      })
+
+      if (!response.ok || !response.body) {
+        throw new Error(`HTTP ${response.status}: Gagal memulai streaming chat.`)
+      }
+
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let accumulatedAnswer = ''
+      let finalData: VaultChatResponse | null = null
+
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+
+        const frames = buffer.split('\n\n')
+        buffer = frames.pop() ?? ''
+
+        for (const frame of frames) {
+          for (const line of frame.split('\n')) {
+            if (!line.startsWith('data: ')) continue
+            const rawJson = line.slice(6).trim()
+            if (!rawJson) continue
+
+            const evt = JSON.parse(rawJson) as {
+              type: string
+              name?: string
+              text?: string
+              message?: string
+              answer?: string
+              cited_files?: string[]
+              routed_count?: number
+              tool_trace?: string[]
+            }
+
+            if (evt.type === 'tool' && evt.name) {
+              setStreamingVaultState({ toolStatus: `Running ${evt.name}...` })
+            } else if (evt.type === 'token' && evt.text) {
+              accumulatedAnswer += evt.text
+              setStreamingVaultState({ answer: accumulatedAnswer, toolStatus: null })
+            } else if (evt.type === 'error') {
+              throw new Error(evt.message || 'Gagal menjalankan agen.')
+            } else if (evt.type === 'done') {
+              finalData = {
+                success: true,
+                answer: evt.answer || accumulatedAnswer,
+                cited_files: evt.cited_files || [],
+                routed_count: evt.routed_count ?? (evt.cited_files?.length || 0),
+                tool_trace: evt.tool_trace || [],
+              }
+            }
+          }
+        }
+      }
+
+      if (!finalData) {
+        finalData = {
+          success: true,
+          answer: accumulatedAnswer || 'Tugas selesai dieksekusi oleh agen.',
+          cited_files: [],
+          routed_count: 0,
+          tool_trace: [],
+        }
+      }
+
+      return { ...finalData, question: payload.question }
     },
     onSuccess: (data) => {
+      resetStreamingVaultState()
       addVaultChatItem({
         id: crypto.randomUUID(),
         question: data.question,
@@ -336,6 +416,7 @@ export function useVaultChatMutation() {
       toast.success('Jawaban berbasis vault dihasilkan!')
     },
     onError: (error: Error) => {
+      resetStreamingVaultState()
       toast.error('Gagal berdialog dengan vault', {
         description: error.message,
       })

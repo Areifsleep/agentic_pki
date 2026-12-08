@@ -7,6 +7,7 @@ and local Obsidian Vault interactions.
 from pathlib import Path
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 
 from app.core.config import settings, update_vault_config
 from app.features.video_curator.schemas import (
@@ -49,7 +50,10 @@ from app.features.video_curator.tools.obsidian_tool import (
     get_quiz_data,
 )
 
-from app.features.video_curator.services.agent_sevice import run_autonomous_curator_agent
+from app.features.video_curator.services.agent_sevice import (
+    run_autonomous_curator_agent,
+    stream_autonomous_curator_agent,
+)
 from app.features.video_curator.services.transcript_service import get_cached_transcript
 from app.features.video_curator.tools.youtube_tool import extract_video_id, fetch_youtube_transcript
 
@@ -378,6 +382,26 @@ async def chat_vault(payload: VaultChatRequest):
     return run_autonomous_curator_agent(
         user_message=payload.question,
         history=payload.history,
+        eval_scenario_id=payload.eval_scenario_id,
+        eval_category=payload.eval_category,
+    )
+
+
+@vault_router.post("/chat/stream")
+def chat_vault_stream(payload: VaultChatRequest) -> StreamingResponse:
+    """SSE streaming endpoint for Level 2 Agent (real-time tool status and token output)."""
+    return StreamingResponse(
+        stream_autonomous_curator_agent(
+            user_message=payload.question,
+            history=payload.history,
+            eval_scenario_id=payload.eval_scenario_id,
+            eval_category=payload.eval_category,
+        ),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 

@@ -317,6 +317,14 @@ class VaultChatRequest(BaseModel):
         default_factory=list,
         description="Optional sliding window of prior conversation turns (lightweight text only)",
     )
+    eval_scenario_id: Optional[str] = Field(
+        default=None,
+        description="Optional RAGAS evaluation scenario ID (e.g. STD-01)",
+    )
+    eval_category: Optional[str] = Field(
+        default=None,
+        description="Optional RAGAS evaluation category (Standar, Filter, EdgeCase)",
+    )
 
     @field_validator("question")
     @classmethod

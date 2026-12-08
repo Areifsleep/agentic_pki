@@ -40,6 +40,9 @@ export function GlobalVaultChatSheet() {
     setVaultChatMode,
     vaultChatHistory,
     clearVaultChat,
+    streamingVaultQuestion,
+    streamingVaultAnswer,
+    streamingToolStatus,
     qaHistory,
     clearQAHistory,
     activeDraft,
@@ -72,7 +75,15 @@ export function GlobalVaultChatSheet() {
     if (isVaultChatOpen) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
     }
-  }, [vaultChatHistory, qaHistory, vaultChatMode, isVaultChatOpen, isPending])
+  }, [
+    vaultChatHistory,
+    streamingVaultAnswer,
+    streamingToolStatus,
+    qaHistory,
+    vaultChatMode,
+    isVaultChatOpen,
+    isPending,
+  ])
 
   // Focus input when drawer opens
   useEffect(() => {
@@ -478,8 +489,39 @@ export function GlobalVaultChatSheet() {
           ))
         )}
 
-        {/* Pending Loading State */}
-        {isPending && (
+        {/* Pending / Live Streaming State */}
+        {isPending && vaultChatMode === 'vault' && streamingVaultQuestion ? (
+          <div className="space-y-3">
+            <div className="flex justify-end">
+              <div className="max-w-[88%] px-3.5 py-2.5 rounded-2xl rounded-tr-xs bg-[#18181b] text-white text-xs leading-relaxed shadow-xs">
+                {streamingVaultQuestion}
+              </div>
+            </div>
+            <div className="flex justify-start">
+              <div
+                className={`max-w-[95%] px-3.5 py-3 rounded-2xl rounded-tl-xs text-xs border space-y-2 ${
+                  isDark
+                    ? 'bg-[#17171c] border-[#27272a] text-zinc-200'
+                    : 'bg-slate-50/80 border-slate-200 text-zinc-800'
+                }`}
+              >
+                {streamingToolStatus && (
+                  <div className="flex items-center gap-2 text-[11px] font-mono text-emerald-500">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    <span>{streamingToolStatus}</span>
+                  </div>
+                )}
+                {streamingVaultAnswer && (
+                  <div className="prose prose-xs dark:prose-invert max-w-none leading-relaxed">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                      {convertTimestampsToLinks(streamingVaultAnswer)}
+                    </ReactMarkdown>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : isPending ? (
           <div className="flex justify-start">
             <div
               className={`px-3.5 py-2.5 rounded-2xl rounded-tl-xs flex items-center gap-2.5 text-xs border animate-pulse ${
@@ -496,7 +538,7 @@ export function GlobalVaultChatSheet() {
               </span>
             </div>
           </div>
-        )}
+        ) : null}
 
         <div ref={messagesEndRef} />
       </div>
