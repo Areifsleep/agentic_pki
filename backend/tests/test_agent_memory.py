@@ -123,3 +123,88 @@ class TestAgentWorkingMemory:
         call_kwargs = mock_agent.call_args.kwargs
         assert call_kwargs["user_message"] == "Compare them"
         assert len(call_kwargs["history"]) == 2
+
+
+class TestAgentLearningFocusTools:
+    def test_focus_tools_registered_and_read_before_write_instructed(self, tmp_path):
+        settings.OBSIDIAN_VAULT_PATH = tmp_path / "Vault"
+        mock_client = MagicMock()
+        mock_resp = MagicMock()
+        mock_resp.text = "OK"
+        mock_client.models.generate_content.return_value = mock_resp
+
+        run_autonomous_curator_agent(user_message="Halo", client=mock_client)
+
+        config = mock_client.models.generate_content.call_args.kwargs["config"]
+        tool_names = [fn.__name__ for fn in config.tools]
+        assert "get_learning_focus" in tool_names
+        assert "update_learning_focus" in tool_names
+        assert len(tool_names) == 7
+        assert "get_learning_focus()" in config.system_instruction
+        assert "update_learning_focus(" in config.system_instruction
+
+    def test_get_and_update_learning_focus_preserves_anti_goals_and_validates_depth(self, tmp_path):
+        import json
+        from app.features.video_curator.tools.obsidian_tool import get_focus_targets, save_focus_targets
+
+        settings.OBSIDIAN_VAULT_PATH = tmp_path / "Vault"
+        save_focus_targets(
+            settings.curator_vault_path,
+            {
+                "topics": ["FastAPI"],
+                "depth_preset": "cheatsheet",
+                "anti_goals": ["No beginner setup"],
+            },
+        )
+
+        mock_client = MagicMock()
+        captured_focus = {}
+
+        def fake_generate_content(**kwargs):
+            config = kwargs.get("config")
+            # Call 1: agent invocation with tools
+            if config and getattr(config, "tools", None):
+                tools_by_name = {fn.__name__: fn for fn in config.tools}
+                captured_focus["before"] = tools_by_name["get_learning_focus"]()
+                captured_focus["update_msg"] = tools_by_name["update_learning_focus"](
+                    topics=["FastAPI", "#System Design"],
+                    depth_preset="invalid_preset",
+                    anti_goals=None,
+                )
+                resp = MagicMock()
+                resp.text = "Fokus belajar diperbarui."
+                return resp
+
+            # Call 2: generate_topic_query_variations JSON response
+            var_resp = MagicMock()
+            var_resp.text = json.dumps(
+                {
+                    "variations": {
+                        "FastAPI": ["FastAPI async patterns"],
+                        "System Design": ["System Design scalability"],
+                    }
+                }
+            )
+            return var_resp
+
+        mock_client.models.generate_content.side_effect = fake_generate_content
+
+        res = run_autonomous_curator_agent(
+            user_message="Tambahkan System Design ke fokus belajar saya",
+            client=mock_client,
+        )
+
+        assert res.success is True
+        assert captured_focus["before"]["topics"] == ["FastAPI"]
+        assert captured_focus["before"]["depth_preset"] == "cheatsheet"
+        assert captured_focus["before"]["anti_goals"] == ["No beginner setup"]
+        assert "Sukses!" in captured_focus["update_msg"]
+        assert res.tool_trace[0] == "get_learning_focus()"
+        assert res.tool_trace[1].startswith("update_learning_focus(")
+        assert "my_focus.md" not in res.cited_files
+
+        persisted = get_focus_targets(settings.curator_vault_path)
+        assert persisted["topics"] == ["FastAPI", "System Design"]
+        assert persisted["depth_preset"] == "deepdive"
+        assert persisted["anti_goals"] == ["No beginner setup"]
+        assert "System Design" in persisted["query_variations"]
