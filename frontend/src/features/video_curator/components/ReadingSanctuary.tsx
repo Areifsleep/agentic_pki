@@ -12,12 +12,17 @@ import {
   Loader2,
   Tag,
   Play,
-  Tv,
   BrainCircuit,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
-import { extractVideoId } from '@/lib/utils'
+import {
+  cleanNoteTitle,
+  extractNoteMetadata,
+  extractVideoId,
+  formatRelativeVaultPath,
+  sanitizeNoteMarkdown,
+} from '@/lib/utils'
 import { CodeBlock } from './CodeBlock'
 import { ActiveRecallStudio } from './ActiveRecallStudio'
 import { useVideoCuratorStore } from '../hooks/useVideoCuratorStore'
@@ -32,11 +37,12 @@ export function ReadingSanctuary() {
     isSavedToVault,
     savedVaultInfo,
     status,
-    isPlayerOpen,
-    togglePlayer,
     seekToTimestamp,
     activeQuiz,
     setActiveQuiz,
+    vaultPath,
+    setActiveStage,
+    setOmniSearchQuery,
   } = useVideoCuratorStore()
 
   const { isDark } = useTheme()
@@ -93,13 +99,38 @@ export function ReadingSanctuary() {
     setEditedCategory('')
   }
 
-  // Parse YAML Frontmatter, extract clean markdown body, and linkify timestamps
-  const { frontmatter, cleanMarkdown, readingMinutes } = useMemo(() => {
-    if (!activeNote?.content) {
-      return { frontmatter: null, cleanMarkdown: '', readingMinutes: 1 }
+  const noteContent = activeNote?.content
+  const noteTitle = activeNote?.title
+  const articleRef = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    const handleScrollToTs = (e: Event) => {
+      const detail = (e as CustomEvent<{ timestamp?: string }>).detail
+      const ts = detail?.timestamp
+      if (!ts || !articleRef.current) return
+      const targetBtn = articleRef.current.querySelector<HTMLElement>(
+        `button[data-timestamp="${ts}"]`
+      )
+      targetBtn?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+    window.addEventListener('studytube-scroll-timestamp', handleScrollToTs)
+    return () =>
+      window.removeEventListener('studytube-scroll-timestamp', handleScrollToTs)
+  }, [])
+
+  // Parse YAML Frontmatter, extract structured metadata, sanitize markdown body, and compute read time
+  const { frontmatter, cleanMarkdown, readingMinutes, sourceUrl, topics } = useMemo(() => {
+    if (!noteContent) {
+      return {
+        frontmatter: null,
+        cleanMarkdown: '',
+        readingMinutes: 1,
+        sourceUrl: null as string | null,
+        topics: [] as { label: string; target: string }[],
+      }
     }
 
-    const content = activeNote.content
+    const content = noteContent
     const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/)
     let fmData: Record<string, string> = {}
     let body = content
@@ -117,16 +148,26 @@ export function ReadingSanctuary() {
       }
     }
 
-    // Word count calculation
-    const words = body.trim().split(/\s+/).length
+    const { sourceUrl: extractedSource, topics: extractedTopics, bodyWithoutMeta } =
+      extractNoteMetadata(body, fmData)
+
+    const sanitizedBody = sanitizeNoteMarkdown(
+      bodyWithoutMeta,
+      noteTitle || fmData.title
+    )
+
+    // Word count calculation (clamped to minimum 1 min read)
+    const words = sanitizedBody.trim().split(/\s+/).filter(Boolean).length
     const minutes = Math.max(1, Math.ceil(words / 200))
 
     return {
       frontmatter: Object.keys(fmData).length ? fmData : null,
-      cleanMarkdown: body,
+      cleanMarkdown: sanitizedBody,
       readingMinutes: minutes,
+      sourceUrl: extractedSource,
+      topics: extractedTopics,
     }
-  }, [activeNote?.content])
+  }, [noteContent, noteTitle])
 
   // Convert raw timestamp patterns [MM:SS] to Markdown links: [#jump-MM:SS](#jump-MM:SS)
   const interactiveMarkdown = useMemo(() => {
@@ -144,7 +185,7 @@ export function ReadingSanctuary() {
     if (!activeNote?.content) return
     navigator.clipboard.writeText(activeNote.content)
     setCopied(true)
-    toast.success('Konten Markdown berhasil disalin ke clipboard!')
+    toast.success('Markdown copied to clipboard!')
     setTimeout(() => setCopied(false), 2000)
   }
 
@@ -172,8 +213,10 @@ export function ReadingSanctuary() {
   if (!activeNote) {
     return (
       <section
-        className={`flex-1 h-full min-h-0 overflow-y-auto flex flex-col items-center justify-center p-8 text-center select-none transition-colors ${
-          isDark ? 'bg-[#0d0d11] text-[#f4f4f5]' : 'bg-[#f9f9fb] text-[#18181b]'
+        className={`flex-1 h-full min-h-0 overflow-y-auto flex flex-col items-center justify-center p-8 text-center select-none border rounded-xl shadow-xs transition-colors ${
+          isDark
+            ? 'bg-[#141419] border-[#27272a] text-[#f4f4f5]'
+            : 'bg-white border-slate-200/80 text-[#18181b]'
         }`}
       >
         <div className="max-w-md space-y-4">
@@ -186,12 +229,12 @@ export function ReadingSanctuary() {
           </div>
           <div className="space-y-1.5">
             <h2 className={`text-xl font-normal tracking-tight ${isDark ? 'text-white' : 'text-[#17171c]'}`}>
-              Belum Ada Materi Terpilih
+              No Note Selected
             </h2>
             <p className={`text-xs leading-relaxed ${isDark ? 'text-zinc-400' : 'text-[#71717a]'}`}>
               {status === 'PROCESSING'
-                ? 'Agen sedang mengekstrak materi dan merangkum transkrip...'
-                : 'Pilih catatan dari riwayat vault atau masukkan tautan YouTube di panel kiri untuk mulai membaca.'}
+                ? 'Extracting transcript and generating structured notes...'
+                : 'Select a note from your vault or paste a YouTube link in the search bar to get started.'}
             </p>
           </div>
         </div>
@@ -199,18 +242,24 @@ export function ReadingSanctuary() {
     )
   }
 
-  const displayTitle = activeNote.title || frontmatter?.title || 'Catatan Video'
+  const displayTitle =
+    cleanNoteTitle(activeNote.title || frontmatter?.title || '') || 'Video Notes'
   const finalFilePath = savedVaultInfo?.file_path || activeNote.file_path
+  const displayRelativePath = finalFilePath
+    ? formatRelativeVaultPath(finalFilePath, vaultPath)
+    : `${currentCategory} / ${displayTitle}`
 
   return (
     <section
-      className={`flex-1 h-full min-h-0 overflow-hidden relative flex flex-col transition-colors ${
-        isDark ? 'bg-[#0d0d11] text-[#f4f4f5]' : 'bg-[#ffffff] text-[#18181b]'
+      className={`flex-1 h-full min-h-0 overflow-hidden relative flex flex-col border rounded-xl shadow-xs transition-colors ${
+        isDark
+          ? 'bg-[#141419] border-[#27272a] text-[#f4f4f5]'
+          : 'bg-white border-slate-200/80 text-[#18181b]'
       }`}
     >
       {/* Top Sanctuary Navigation Bar */}
       <div
-        className={`px-8 py-3 border-b flex items-center justify-between shrink-0 z-20 transition-colors ${
+        className={`px-6 py-3 border-b flex items-center justify-between shrink-0 z-20 transition-colors ${
           isDark ? 'bg-[#141419] border-[#27272a]' : 'bg-white border-[#f4f4f5]'
         }`}
       >
@@ -234,7 +283,7 @@ export function ReadingSanctuary() {
             }`}
           >
             <BookOpen className="w-3.5 h-3.5" />
-            <span>Ringkasan Catatan</span>
+            <span>Summary Notes</span>
           </button>
 
           <button
@@ -251,7 +300,7 @@ export function ReadingSanctuary() {
             }`}
           >
             <BrainCircuit className="w-3.5 h-3.5 text-emerald-500" />
-            <span>Active Recall & Quiz</span>
+            <span>Quiz &amp; Recall</span>
             {activeQuiz && (
               <span
                 className={`w-4 h-4 rounded-full text-[10px] font-mono flex items-center justify-center font-semibold ${
@@ -266,27 +315,6 @@ export function ReadingSanctuary() {
 
         {/* Global Toolbar Actions */}
         <div className="flex items-center gap-2">
-          {/* Video Player Toggle */}
-          <button
-            type="button"
-            onClick={() => togglePlayer()}
-            className={`px-3 py-1.5 rounded-full text-xs font-medium border flex items-center gap-1.5 transition-colors cursor-pointer ${
-              isPlayerOpen
-                ? isDark
-                  ? 'bg-white text-black border-white font-semibold'
-                  : 'bg-[#17171c] text-white border-[#17171c]'
-                : isDark
-                  ? 'bg-[#17171c] text-zinc-300 border-[#27272a] hover:bg-[#27272a]'
-                  : 'bg-white text-[#52525b] border-[#e4e4e7] hover:bg-[#f4f4f5]'
-            }`}
-            title={isPlayerOpen ? 'Sembunyikan Pemutar Video' : 'Tampilkan Pemutar Video'}
-          >
-            <Tv className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">
-              {isPlayerOpen ? 'Player Aktif' : 'Pemutar Video'}
-            </span>
-          </button>
-
           {/* Copy Markdown */}
           <button
             type="button"
@@ -296,17 +324,17 @@ export function ReadingSanctuary() {
                 ? 'bg-[#17171c] text-zinc-300 border-[#27272a] hover:text-white hover:bg-[#27272a]'
                 : 'text-[#52525b] hover:text-[#18181b] hover:bg-[#f4f4f5] border-[#e4e4e7]'
             }`}
-            title="Salin Markdown Lengkap"
+            title="Copy Full Markdown"
           >
             {copied ? (
               <>
                 <Check className="w-3.5 h-3.5 text-emerald-500" />
-                <span className="text-emerald-500 hidden sm:inline">Tersalin</span>
+                <span className="text-emerald-500 hidden sm:inline">Copied</span>
               </>
             ) : (
               <>
                 <Copy className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Salin</span>
+                <span className="hidden sm:inline">Copy</span>
               </>
             )}
           </button>
@@ -321,10 +349,10 @@ export function ReadingSanctuary() {
                   ? 'bg-[#27272a] text-white border-[#3f3f46] hover:bg-[#3f3f46]'
                   : 'text-[#18181b] bg-[#f4f4f5] hover:bg-[#eeece7] border-[#e4e4e7]'
               }`}
-              title="Buka Langsung di Obsidian"
+              title="Open Directly in Obsidian"
             >
               <ExternalLink className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Buka di Obsidian</span>
+              <span className="hidden sm:inline">Open in Obsidian</span>
             </button>
           )}
         </div>
@@ -343,7 +371,7 @@ export function ReadingSanctuary() {
       ) : (
         <div className="flex-1 overflow-y-auto">
           {/* Main Document Reading Canvas */}
-          <div className="max-w-3xl w-full mx-auto px-8 pt-6 pb-24 space-y-7">
+          <div className="max-w-4xl w-full mx-auto px-6 pt-5 pb-20 space-y-6">
             {/* Review-First Archiving Banner */}
             <div
               className={`border rounded-2xl p-4 transition-all ${
@@ -358,11 +386,11 @@ export function ReadingSanctuary() {
                     <div className="flex items-center gap-2">
                       <span className="w-2 h-2 rounded-full bg-amber-500" />
                       <span className={`text-xs font-medium ${isDark ? 'text-zinc-200' : 'text-[#17171c]'}`}>
-                        Mode Pratinjau (Review First)
+                        Preview Mode (Review First)
                       </span>
                     </div>
                     <p className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-[#71717a]'}`}>
-                      Periksa isi rangkuman. Ubah folder kategori jika perlu sebelum diarsipkan ke vault.
+                      Review your summary and adjust the category folder before saving to your vault.
                     </p>
                   </div>
 
@@ -380,7 +408,7 @@ export function ReadingSanctuary() {
                         className={`w-28 text-xs font-medium focus:outline-none ${
                           isDark ? 'bg-transparent text-white' : 'bg-transparent text-[#18181b]'
                         }`}
-                        placeholder="Nama Folder"
+                        placeholder="Folder name"
                       />
                     </div>
 
@@ -397,12 +425,12 @@ export function ReadingSanctuary() {
                       {saveVaultMutation.isPending ? (
                         <>
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          <span>Menyimpan...</span>
+                          <span>Saving...</span>
                         </>
                       ) : (
                         <>
                           <FolderDown className="w-3.5 h-3.5" />
-                          <span>Simpan ke Vault</span>
+                          <span>Save to Vault</span>
                         </>
                       )}
                     </button>
@@ -413,10 +441,10 @@ export function ReadingSanctuary() {
                   <div className="flex items-center gap-2 truncate">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
                     <span className={`font-medium shrink-0 ${isDark ? 'text-emerald-400' : 'text-[#003c33]'}`}>
-                      Diarsipkan ke Obsidian Vault:
+                      Saved to Vault:
                     </span>
                     <span className={`font-mono truncate text-[11px] ${isDark ? 'text-zinc-400' : 'text-[#71717a]'}`}>
-                      {finalFilePath || `${currentCategory}/${activeNote.title}.md`}
+                      {displayRelativePath}
                     </span>
                   </div>
                   {finalFilePath && (
@@ -434,40 +462,85 @@ export function ReadingSanctuary() {
             </div>
 
             {/* Editorial Header */}
-            <header className={`space-y-4 pt-2 border-b pb-6 ${isDark ? 'border-[#27272a]' : 'border-[#f4f4f5]'}`}>\n              {/* Metadata Row */}
-              <div className={`flex flex-wrap items-center gap-2.5 text-xs ${isDark ? 'text-zinc-400' : 'text-[#71717a]'}`}>
-                <span
-                  className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium font-mono ${
-                    isDark ? 'bg-[#27272a] text-zinc-200' : 'bg-[#eeece7] text-[#17171c]'
-                  }`}
-                >
-                  <Tag className="w-3 h-3" />
-                  {currentCategory}
-                </span>
-                <span>•</span>
-                <span className="flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5" />
-                  ~{readingMinutes} Menit Baca
-                </span>
-                {activeNote.execution_time_seconds && (
-                  <>
-                    <span>•</span>
-                    <span className="flex items-center gap-1 font-mono text-[11px]">
-                      <Sparkles className="w-3 h-3 text-amber-500" />
-                      {activeNote.execution_time_seconds}s sintesis
-                    </span>
-                  </>
-                )}
-              </div>
-
+            <header className="space-y-4 pt-1">
               {/* Large Editorial Headline */}
               <h1 className={`text-3xl sm:text-4xl font-normal tracking-tight leading-snug ${isDark ? 'text-white' : 'text-[#17171c]'}`}>
                 {displayTitle}
               </h1>
+
+              {/* Structured Metadata Header Box */}
+              <div
+                className={`rounded-lg border p-3.5 space-y-2.5 ${
+                  isDark
+                    ? 'bg-[#1a1a20] border-[#27272a]'
+                    : 'bg-slate-50/80 border-slate-200/60'
+                }`}
+              >
+                <div className={`flex flex-wrap items-center gap-2.5 text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium font-mono ${
+                      isDark ? 'bg-[#27272a] text-zinc-200' : 'bg-white border border-slate-200 text-zinc-800'
+                    }`}
+                  >
+                    <Tag className="w-3 h-3" />
+                    {currentCategory}
+                  </span>
+                  <span className="flex items-center gap-1 text-[11px]">
+                    <Clock className="w-3.5 h-3.5" />
+                    ~{readingMinutes} min read
+                  </span>
+                  {activeNote.execution_time_seconds && (
+                    <span className="flex items-center gap-1 font-mono text-[11px]">
+                      <Sparkles className="w-3 h-3 text-amber-500" />
+                      {activeNote.execution_time_seconds}s generated
+                    </span>
+                  )}
+                  {(sourceUrl || effectiveVideoId) && (
+                    <a
+                      href={sourceUrl || `https://www.youtube.com/watch?v=${effectiveVideoId}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={`ml-auto inline-flex items-center gap-1 text-[11px] font-medium hover:underline ${
+                        isDark ? 'text-blue-400' : 'text-zinc-700 hover:text-zinc-900'
+                      }`}
+                    >
+                      <span>Source Video</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
+
+                {topics.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <span className={`text-[10px] font-mono uppercase tracking-wider mr-1 ${isDark ? 'text-zinc-500' : 'text-zinc-400'}`}>
+                      Topics:
+                    </span>
+                    {topics.map((topic) => (
+                      <button
+                        key={topic.label}
+                        type="button"
+                        onClick={() => {
+                          setOmniSearchQuery(topic.target)
+                          setActiveStage('vault')
+                          toast.info(`Searching Vault for "${topic.label}"`)
+                        }}
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+                          isDark
+                            ? 'bg-[#141419] border-[#27272a] text-zinc-300 hover:border-emerald-500/50 hover:text-white'
+                            : 'bg-white border-slate-200 text-zinc-700 hover:border-zinc-900 hover:text-zinc-900'
+                        }`}
+                      >
+                        {topic.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </header>
 
             {/* Clean Typographic Reading Surface */}
             <article
+              ref={articleRef}
               className={`prose max-w-none leading-relaxed ${
                 isDark
                   ? 'prose-invert text-zinc-300 prose-headings:text-white prose-blockquote:border-zinc-500 prose-blockquote:text-zinc-400 prose-th:border-[#27272a] prose-td:border-[#27272a]'
@@ -484,12 +557,34 @@ export function ReadingSanctuary() {
                       return (
                         <button
                           type="button"
+                          data-timestamp={ts}
                           onClick={() => seekToTimestamp(ts)}
                           className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md bg-[#003c33]/50 text-emerald-300 text-xs font-mono font-medium hover:bg-[#003c33]/80 transition-colors border border-emerald-500/30 cursor-pointer align-baseline shadow-2xs group/btn"
-                          title={`Putar video tepat di ${ts}`}
+                          title={`Jump to ${ts}`}
                         >
                           <Play className="w-2.5 h-2.5 fill-current group-hover/btn:scale-110 transition-transform" />
                           <span>{ts}</span>
+                        </button>
+                      )
+                    }
+                    if (href?.startsWith('#wikilink-')) {
+                      const target = decodeURIComponent(href.replace('#wikilink-', ''))
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOmniSearchQuery(target)
+                            setActiveStage('vault')
+                            toast.info(`Searching Vault for "${target}"`)
+                          }}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 mx-0.5 rounded-full text-xs font-medium border transition-colors cursor-pointer align-baseline ${
+                            isDark
+                              ? 'bg-[#1f1f25] border-[#3f3f46] text-emerald-400 hover:border-emerald-500/50'
+                              : 'bg-zinc-100 border-zinc-300 text-zinc-800 hover:border-zinc-900'
+                          }`}
+                          title={`Open linked topic: ${target}`}
+                        >
+                          <span>{children}</span>
                         </button>
                       )
                     }

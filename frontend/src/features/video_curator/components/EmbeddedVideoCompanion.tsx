@@ -64,8 +64,63 @@ export function EmbeddedVideoCompanion({
     }
   }, [playerSeekSeconds, playerActionCounter])
 
-  if (!isPlayerOpen || !effectiveVideoId) {
+  const isFloating = isFloatingPlayer || mode === 'floating'
+
+  if (!effectiveVideoId) {
     return null
+  }
+
+  if (isFloating && !isPlayerOpen) {
+    return null
+  }
+
+  // Compact thumbnail bar when collapsed in docked mode
+  if (!isFloating && !isPlayerOpen) {
+    return (
+      <div className="w-full bg-slate-50/80 dark:bg-[#1a1a20] border border-slate-200/80 dark:border-[#27272a] rounded-xl p-2.5 flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => togglePlayer(true)}
+          className="relative w-16 h-10 bg-black rounded-lg overflow-hidden shrink-0 shadow-xs cursor-pointer group"
+          title="Expand Video Player"
+        >
+          <img
+            src={`https://img.youtube.com/vi/${effectiveVideoId}/hqdefault.jpg`}
+            alt="Video thumbnail"
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+          />
+          <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
+            <span className="w-5 h-5 rounded-full bg-white/90 text-black flex items-center justify-center text-[9px] font-bold">
+              ▶
+            </span>
+          </div>
+        </button>
+        <div className="min-w-0 flex-1">
+          <div className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400">
+            ID: {effectiveVideoId}
+          </div>
+          <div className="flex items-center gap-2 mt-0.5">
+            <button
+              type="button"
+              onClick={() => togglePlayer(true)}
+              className="text-xs font-medium text-zinc-900 dark:text-white hover:underline cursor-pointer"
+            >
+              Show Player
+            </button>
+            <span className="text-zinc-300 dark:text-zinc-600">•</span>
+            <a
+              href={`https://www.youtube.com/watch?v=${effectiveVideoId}`}
+              target="_blank"
+              rel="noreferrer"
+              className="text-xs text-zinc-500 dark:text-zinc-400 hover:underline flex items-center gap-1"
+            >
+              <span>YouTube</span>
+              <ExternalLink className="w-2.5 h-2.5" />
+            </a>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   // Format seconds to MM:SS
@@ -75,14 +130,12 @@ export function EmbeddedVideoCompanion({
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
   }
 
-  const isFloating = isFloatingPlayer || mode === 'floating'
-
   return (
     <div
       className={
         isFloating
           ? 'fixed bottom-5 right-5 z-50 w-80 md:w-96 bg-[#17171c] text-white rounded-2xl shadow-2xl border border-[#27272a] overflow-hidden transition-all'
-          : 'w-full bg-[#ffffff] dark:bg-[#141419] border border-[#e4e4e7] dark:border-[#27272a] rounded-xl overflow-hidden shadow-xs mb-3 transition-all'
+          : 'w-full bg-[#ffffff] dark:bg-[#141419] border border-slate-200/80 dark:border-[#27272a] rounded-xl overflow-hidden shadow-xs transition-all'
       }
     >
       {/* Companion Header */}
@@ -116,7 +169,7 @@ export function EmbeddedVideoCompanion({
             type="button"
             onClick={() => setIsFloatingPlayer(!isFloatingPlayer)}
             className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer"
-            title={isFloating ? 'Sematkan ke Panel Kiri' : 'Jadikan Floating PiP'}
+            title={isFloating ? 'Pin to Left Panel' : 'Pop out Floating PiP'}
           >
             {isFloating ? (
               <Minimize2 className="w-3.5 h-3.5" />
@@ -133,17 +186,17 @@ export function EmbeddedVideoCompanion({
             target="_blank"
             rel="noreferrer"
             className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 transition-colors"
-            title="Buka di YouTube Web"
+            title="Open on YouTube"
           >
             <ExternalLink className="w-3.5 h-3.5" />
           </a>
 
-          {/* Close Player */}
+          {/* Collapse / Close Player */}
           <button
             type="button"
             onClick={() => togglePlayer(false)}
             className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer"
-            title="Tutup Pemutar"
+            title={isFloating ? 'Close Player' : 'Collapse to Thumbnail'}
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -154,7 +207,7 @@ export function EmbeddedVideoCompanion({
       <div className="relative w-full aspect-video bg-black">
         <iframe
           ref={iframeRef}
-          src={`https://www.youtube.com/embed/${effectiveVideoId}?autoplay=1&enablejsapi=1&rel=0`}
+          src={`https://www.youtube.com/embed/${effectiveVideoId}?autoplay=0&enablejsapi=1&rel=0`}
           title="YouTube Video Player"
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
           allowFullScreen
@@ -163,18 +216,18 @@ export function EmbeddedVideoCompanion({
       </div>
 
       {/* Direct YouTube Fallback helper in case creator disabled embeds */}
-      <div className="px-3 py-1.5 bg-[#f4f4f5] dark:bg-[#121216] border-t border-zinc-200/40 dark:border-[#27272a] flex items-center justify-between text-[10px] text-zinc-500">
+      <div className="px-3 py-1.5 bg-slate-50 dark:bg-[#121216] border-t border-slate-200/60 dark:border-[#27272a] flex items-center justify-between text-[10px] text-zinc-500">
         <span className="flex items-center gap-1">
           <AlertCircle className="w-3 h-3 text-zinc-400" />
-          Video dibatasi pemutar?
+          Embed restricted?
         </span>
         <a
           href={`https://www.youtube.com/watch?v=${effectiveVideoId}`}
           target="_blank"
           rel="noreferrer"
-          className="text-emerald-500 hover:underline font-medium flex items-center gap-0.5"
+          className="text-emerald-600 dark:text-emerald-500 hover:underline font-medium flex items-center gap-0.5"
         >
-          <span>Tonton Langsung di YouTube</span>
+          <span>Open Original Video</span>
           <ExternalLink className="w-2.5 h-2.5" />
         </a>
       </div>

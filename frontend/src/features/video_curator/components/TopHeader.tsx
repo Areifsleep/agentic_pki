@@ -1,9 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import {
-  Menu,
   Play,
   Search,
-  Plus,
   Moon,
   Sun,
   Bell,
@@ -27,18 +25,14 @@ import {
 
 interface TopHeaderProps {
   backendOnline: boolean | null
-  onToggleSidebar?: () => void
 }
 
-export function TopHeader({ backendOnline, onToggleSidebar }: TopHeaderProps) {
+export function TopHeader({ backendOnline }: TopHeaderProps) {
   const {
-    activeStage,
     setActiveStage,
     omniSearchQuery,
     setOmniSearchQuery,
     setRadarQuery,
-    setIsAddUrlOpen,
-    toggleSidebar,
     setIsVaultSettingsOpen,
     setVideoUrl,
     config,
@@ -54,6 +48,7 @@ export function TopHeader({ backendOnline, onToggleSidebar }: TopHeaderProps) {
 
   const notifRef = useRef<HTMLDivElement>(null)
   const profileRef = useRef<HTMLDivElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
 
   // Keep local search input synced with store
   useEffect(() => {
@@ -79,23 +74,12 @@ export function TopHeader({ backendOnline, onToggleSidebar }: TopHeaderProps) {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault()
-        const searchInput = document.querySelector<HTMLInputElement>(
-          'input[placeholder^="Search any YouTube"]'
-        )
-        searchInput?.focus()
+        searchInputRef.current?.focus()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
-
-  const handleSidebarClick = () => {
-    if (onToggleSidebar) {
-      onToggleSidebar()
-    } else {
-      toggleSidebar()
-    }
-  }
 
   // Dual-purpose search submission:
   // 1. If it looks like a YouTube URL or Video ID -> synthesize directly in Command Deck
@@ -142,26 +126,13 @@ export function TopHeader({ backendOnline, onToggleSidebar }: TopHeaderProps) {
           : 'bg-[#ffffff] border-[#e4e4e7] text-[#18181b]'
       }`}
     >
-      {/* Left: Hamburger, Brand, Command Deck & Agent Synced */}
+      {/* Left: Brand & Vault Connection */}
       <div className="flex items-center gap-3 shrink-0">
-        <button
-          type="button"
-          onClick={handleSidebarClick}
-          className={`p-2 rounded-lg transition-colors cursor-pointer ${
-            isDark
-              ? 'hover:bg-[#1f1f23] text-[#a1a1aa] hover:text-white'
-              : 'hover:bg-[#f4f4f5] text-[#71717a] hover:text-[#18181b]'
-          }`}
-          title="Toggle Navigation Sidebar"
-        >
-          <Menu className="w-5 h-5" />
-        </button>
-
         {/* Brand: StudyTube */}
         <div
           onClick={() => setActiveStage('home')}
           className="flex items-center gap-2 cursor-pointer group"
-          title="Back to Home Feed"
+          title="Back to Home"
         >
           <div className="w-6 h-4.5 bg-[#ff0000] rounded-sm flex items-center justify-center text-white shadow-xs group-hover:scale-105 transition-transform">
             <Play className="w-2.5 h-2.5 fill-white" />
@@ -171,26 +142,7 @@ export function TopHeader({ backendOnline, onToggleSidebar }: TopHeaderProps) {
           </span>
         </div>
 
-        {/* Command Deck Quick Nav Chip */}
-        <button
-          type="button"
-          onClick={() => setActiveStage('curate')}
-          className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-all cursor-pointer ${
-            activeStage === 'curate'
-              ? isDark
-                ? 'bg-[#27272a] border-emerald-500/50 text-emerald-400 font-semibold'
-                : 'bg-[#f4f4f5] border-emerald-500/50 text-emerald-700 font-semibold'
-              : isDark
-                ? 'bg-[#141419] border-[#27272a] text-zinc-400 hover:text-white hover:border-[#3f3f46]'
-                : 'bg-white border-[#e4e4e7] text-zinc-600 hover:text-zinc-900 hover:border-[#d4d4d8]'
-          }`}
-          title="Open Video Synthesis Command Deck & Sanctuary"
-        >
-          <Sparkles className="w-3.5 h-3.5 text-emerald-500" />
-          <span>Command Deck</span>
-        </button>
-
-        {/* Agent Synced Badge */}
+        {/* Vault Connection Badge */}
         <div
           className={`hidden md:flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
             backendOnline
@@ -207,7 +159,7 @@ export function TopHeader({ backendOnline, onToggleSidebar }: TopHeaderProps) {
               backendOnline ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
             }`}
           />
-          <span>{backendOnline ? 'Agent Synced' : 'Agent Offline'}</span>
+          <span>{backendOnline ? 'Vault Connected' : 'Vault Offline'}</span>
         </div>
       </div>
 
@@ -218,10 +170,11 @@ export function TopHeader({ backendOnline, onToggleSidebar }: TopHeaderProps) {
       >
         <div className="relative w-full flex items-center">
           <input
+            ref={searchInputRef}
             type="text"
             value={localSearch}
             onChange={(e) => setLocalSearch(e.target.value)}
-            placeholder="Search any YouTube video, topic, or paste URL to synthesize..."
+            placeholder="Search notes or paste a YouTube link..."
             className={`w-full pl-4 pr-16 py-1.5 rounded-full text-xs font-normal transition-all outline-none border ${
               isDark
                 ? 'bg-[#17171c] border-[#2e2e36] text-[#f4f4f5] placeholder-[#71717a] focus:border-[#52525b]'
@@ -270,22 +223,8 @@ export function TopHeader({ backendOnline, onToggleSidebar }: TopHeaderProps) {
         </div>
       </form>
 
-      {/* Right: + Add URL CTA, Quick Theme Toggle, Notifications, Profile Avatar */}
+      {/* Right: Quick Theme Toggle, Notifications, Profile Avatar */}
       <div className="flex items-center gap-2 relative shrink-0">
-        <button
-          type="button"
-          onClick={() => setIsAddUrlOpen(true)}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer shadow-xs ${
-            isDark
-              ? 'bg-white hover:bg-zinc-200 text-[#0d0d11]'
-              : 'bg-[#17171c] hover:bg-black text-white'
-          }`}
-          title="Add New YouTube URL to Curate"
-        >
-          <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-          <span>Add URL</span>
-        </button>
-
         {/* Quick Theme Toggle Button */}
         <button
           type="button"

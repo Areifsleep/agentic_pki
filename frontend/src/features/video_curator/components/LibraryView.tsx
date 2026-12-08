@@ -10,6 +10,7 @@ import {
 import { toast } from 'sonner'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
+import { cleanNoteTitle } from '@/lib/utils'
 import { extractVideoId } from '@/lib/utils'
 import { useVideoCuratorStore } from '../hooks/useVideoCuratorStore'
 import { useFocusTargetsQuery } from '../hooks/useVideoCuratorMutations'
@@ -69,8 +70,8 @@ export function LibraryView() {
       format: 'Obsidian Markdown (.md)',
       subHeading: note.category || 'Computer Science',
       subPoints: note.modified_at ? `Modified ${note.modified_at}` : 'Verified Vault Note',
-      title: note.title || note.file_name.replace(/\.md$/, ''),
-      desc: `Catatan terverifikasi di kategori "${note.category}". Berisi sintesis arsitektural, diagram mental model, dan ekstraksi blok kode sumber.`,
+      title: cleanNoteTitle(note.title || note.file_name),
+      desc: `Verified note in "${note.category}" with architectural summary, mental models, and code snippets.`,
       downloadName: note.file_name,
       filePath: note.file_path,
       videoId: note.video_id,
@@ -83,7 +84,7 @@ export function LibraryView() {
     return topicsFromFocus.map((topic, idx) => ({
       id: `topic-${idx}`,
       name: topic,
-      signal: `${95 - idx}% Signal`,
+      signal: `${95 - idx}% Match`,
       category: topic.includes('Python') || topic.includes('Backend') ? 'Backend' : 'Architecture',
     }))
   }, [focusData?.topics])
@@ -98,9 +99,9 @@ export function LibraryView() {
       timeStr: '04:12',
       seconds: 252,
       tag: n.category,
-      title: n.title || n.file_name,
+      title: cleanNoteTitle(n.title || n.file_name),
       channel: 'Curated Lecture',
-      quote: `"...pembahasan kunci pada arsitektur ${n.category} dan mitigasi bottleneck..."`,
+      quote: `"...key discussion on ${n.category} architecture and bottleneck mitigation..."`,
       videoUrl: n.video_id ? `https://www.youtube.com/watch?v=${n.video_id}` : undefined,
     }))
   }, [vaultData?.notes])
@@ -111,7 +112,7 @@ export function LibraryView() {
     }
     seekToTimestamp(item.seconds)
     setActiveStage('curate')
-    toast.success(`Melompat ke ${item.timeStr}: "${item.title}" di Command Deck`)
+    toast.success(`Jumped to ${item.timeStr}: "${item.title}"`)
   }
 
   const handleTopicClick = (topicName: string) => {
@@ -228,11 +229,11 @@ export function LibraryView() {
                       : 'bg-emerald-100 text-emerald-800'
                   }`}
                 >
-                  {synthesisSheets.length} Synthesized Dossiers
+                  {synthesisSheets.length} Saved Notes
                 </span>
               </div>
               <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-[#71717a]'}`}>
-                Engineering Dossiers, Monitored Topics & Anchored AST Timestamps
+                Saved Notes, Focus Topics &amp; Key Video Timestamps
               </p>
             </div>
           </div>
@@ -267,7 +268,7 @@ export function LibraryView() {
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
               <h2 className={`text-sm font-bold ${isDark ? 'text-white' : 'text-[#18181b]'}`}>
-                Monitored Directives & Topics (from my_focus.md)
+                Core Focus Topics (from my_focus.md)
               </h2>
             </div>
             <button
@@ -316,7 +317,7 @@ export function LibraryView() {
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
               <h2 className={`text-sm font-bold ${isDark ? 'text-white' : 'text-[#18181b]'}`}>
-                Engineering Dossiers ({filteredSheets.length})
+                Saved Notes ({filteredSheets.length})
               </h2>
             </div>
           </div>
@@ -324,16 +325,16 @@ export function LibraryView() {
           {filteredSheets.length === 0 ? (
             <div className="text-center py-16 space-y-3 border rounded-2xl p-6">
               <FileText className="w-10 h-10 mx-auto text-zinc-400 opacity-60" />
-              <h3 className="text-base font-bold">Belum Ada Dossier di Obsidian Vault</h3>
+              <h3 className="text-base font-bold">No Saved Notes Yet</h3>
               <p className="text-xs text-zinc-400 max-w-md mx-auto">
-                Setiap video YouTube yang disintesis atau disimpan ke vault akan otomatis muncul di sini sebagai dossier teknis lengkap.
+                Videos you summarize or save to your Obsidian Vault will automatically appear here.
               </p>
               <button
                 type="button"
                 onClick={() => setActiveStage('home')}
-                className="px-4 py-2 rounded-xl bg-emerald-500 text-black text-xs font-semibold cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-zinc-900 text-white text-xs font-semibold cursor-pointer"
               >
-                Buka Home Feed & Kurasi Video
+                Browse Home Feed
               </button>
             </div>
           ) : (

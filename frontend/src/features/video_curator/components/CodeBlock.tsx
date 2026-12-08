@@ -29,17 +29,17 @@ export function CodeBlock({ inline, className, children, ...props }: any) {
             type="button"
             onClick={handleCopy}
             className="flex items-center gap-1.5 text-[10px] font-medium text-[#a1a1aa] hover:text-white transition-colors cursor-pointer"
-            title="Salin blok kode"
+            title="Copy code block"
           >
             {copied ? (
               <>
                 <Check className="w-3 h-3 text-emerald-400" />
-                <span className="text-emerald-400">Tersalin</span>
+                <span className="text-emerald-400">Copied</span>
               </>
             ) : (
               <>
                 <Copy className="w-3 h-3" />
-                <span>Salin</span>
+                <span>Copy</span>
               </>
             )}
           </button>

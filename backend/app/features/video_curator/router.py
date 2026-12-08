@@ -48,6 +48,8 @@ from app.features.video_curator.tools.obsidian_tool import (
     get_quiz_data,
 )
 
+from app.features.video_curator.services.agent_sevice import run_autonomous_curator_agent
+
 router = APIRouter(prefix="/api/v1/video", tags=["Video Curator"])
 vault_router = APIRouter(prefix="/api/v1/vault", tags=["Obsidian Vault"])
 focus_router = APIRouter(prefix="/api/v1/focus", tags=["Focus Studio"])
@@ -286,23 +288,38 @@ def get_vault_notes() -> VaultNotesResponse:
     "/note",
     status_code=status.HTTP_200_OK,
     summary="Baca Konten Catatan dari Obsidian Vault",
-    description="Membaca teks berkas markdown berdasarkan absolute path di direktori vault.",
+    description="Membaca teks berkas markdown berdasarkan path relatif maupun absolut di direktori vault.",
 )
-def get_vault_note_content(path: str = Query(..., description="Absolute path file markdown")):
+def get_vault_note_content(path: str = Query(..., description="Relative atau absolute path file markdown")):
     """Membaca isi berkas catatan lokal."""
-    file_path = Path(path).resolve()
-    vault_root = Path(settings.curator_vault_path).expanduser().resolve()
-    # Security check: must reside inside obsidian vault
-    if not str(file_path).startswith(str(vault_root)):
+    raw_path = Path(path).expanduser()
+    curator_root = Path(settings.curator_vault_path).expanduser().resolve()
+    vault_root = Path(settings.OBSIDIAN_VAULT_PATH).expanduser().resolve()
+
+    # Jika path bersifat relatif, gabungkan dengan folder curator_root terlebih dahulu
+    if not raw_path.is_absolute():
+        file_path = (curator_root / raw_path).resolve()
+        if not file_path.exists():
+            file_path = (vault_root / raw_path).resolve()
+    else:
+        file_path = raw_path.resolve()
+
+    # Security check: pastikan berkas berada di dalam folder Obsidian Vault
+    is_inside_curator = str(file_path).startswith(str(curator_root))
+    is_inside_vault = str(file_path).startswith(str(vault_root))
+
+    if not (is_inside_curator or is_inside_vault):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Berkas berada di luar batas Obsidian Vault yang diizinkan.",
         )
+
     if not file_path.exists() or not file_path.is_file():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Berkas catatan tidak ditemukan di Obsidian Vault.",
         )
+
     content = file_path.read_text(encoding="utf-8")
     return {
         "success": True,
@@ -313,16 +330,23 @@ def get_vault_note_content(path: str = Query(..., description="Absolute path fil
     }
 
 
-@vault_router.post(
-    "/chat",
-    response_model=VaultChatResponse,
-    status_code=status.HTTP_200_OK,
-    summary="Dialog Lintas Catatan Vault (2-Stage Router RAG)",
-    description="Menjawab pertanyaan global pengguna berbasis katalog vault_index.json dan dokumen catatan lokal.",
-)
-def chat_vault(payload: VaultChatRequest) -> VaultChatResponse:
-    """Endpoint untuk RAG multi-catatan menggunakan 2-stage hierarchical router."""
-    return answer_vault_chat(question=payload.question)
+# @vault_router.post(
+#     "/chat",
+#     response_model=VaultChatResponse,
+#     status_code=status.HTTP_200_OK,
+#     summary="Dialog Lintas Catatan Vault (2-Stage Router RAG)",
+#     description="Menjawab pertanyaan global pengguna berbasis katalog vault_index.json dan dokumen catatan lokal.",
+# )
+# def chat_vault(payload: VaultChatRequest) -> VaultChatResponse:
+#     """Endpoint untuk RAG multi-catatan menggunakan 2-stage hierarchical router."""
+#     return answer_vault_chat(question=payload.question)
+@vault_router.post("/chat", response_model=VaultChatResponse)
+async def chat_vault(payload: VaultChatRequest):
+    """Endpoint unified Level 2 Agent (Tanya Lintas Vault + Autonomous YouTube Curator)."""
+    return run_autonomous_curator_agent(
+        user_message=payload.question,
+        history=payload.history,
+    )
 
 
 @focus_router.get(

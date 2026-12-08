@@ -295,12 +295,27 @@ export function useGenerateQueryVariationsMutation() {
 }
 
 // Vault-Wide Multi-Note Chat Mutation
+// File: frontend/src/features/video_curator/hooks/useVideoCuratorMutations.ts
 export function useVaultChatMutation() {
   const { addVaultChatItem } = useVideoCuratorStore()
+  const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: async (payload: VaultChatRequest) => {
-      const res = await api.post<VaultChatResponse>('/api/v1/vault/chat', payload)
+      let history = payload.history
+      if (!history) {
+        const currentHistory = useVideoCuratorStore.getState().vaultChatHistory
+        // Store keeps newest-first; take last 4 turn pairs (8 messages) in chronological order
+        const recentTurns = [...currentHistory].slice(0, 4).reverse()
+        history = recentTurns.flatMap((item) => [
+          { role: 'user' as const, content: item.question },
+          { role: 'model' as const, content: item.answer },
+        ])
+      }
+      const res = await api.post<VaultChatResponse>('/api/v1/vault/chat', {
+        question: payload.question,
+        history,
+      })
       return { ...res.data, question: payload.question }
     },
     onSuccess: (data) => {
@@ -309,11 +324,15 @@ export function useVaultChatMutation() {
         question: data.question,
         answer: data.answer,
         cited_files: data.cited_files,
+        routed_count: data.routed_count,
+        tool_trace: data.tool_trace,
         created_at: new Date().toLocaleTimeString([], {
           hour: '2-digit',
           minute: '2-digit',
         }),
       })
+      queryClient.invalidateQueries({ queryKey: ['vault-notes'] })
+      queryClient.invalidateQueries({ queryKey: ['vault-settings'] })
       toast.success('Jawaban berbasis vault dihasilkan!')
     },
     onError: (error: Error) => {

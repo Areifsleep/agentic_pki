@@ -159,8 +159,14 @@ export interface RadarDiscoverResponse {
 }
 
 // Vault-Wide Chat RAG Types
+export interface VaultChatHistoryMessage {
+  role: 'user' | 'model'
+  content: string
+}
+
 export interface VaultChatRequest {
   question: string
+  history?: VaultChatHistoryMessage[]
 }
 
 export interface VaultChatResponse {
@@ -168,6 +174,7 @@ export interface VaultChatResponse {
   answer: string
   cited_files: string[]
   routed_count: number
+  tool_trace?: string[]
 }
 
 export interface VaultChatItem {
@@ -175,6 +182,8 @@ export interface VaultChatItem {
   question: string
   answer: string
   cited_files: string[]
+  routed_count?: number
+  tool_trace?: string[]
   created_at: string
 }
 
