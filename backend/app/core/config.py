@@ -38,6 +38,7 @@ def _load_persisted_vault_config() -> Tuple[Optional[Path], Optional[str], Optio
 class Settings(BaseSettings):
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    YOUTUBE_PROXY_URL: str = ""
     OBSIDIAN_VAULT_PATH: Path = Path.home() / "Documents" / "ObsidianVault"
     CURATOR_FOLDER_NAME: str = "Agentic Curator"
 

@@ -1,7 +1,7 @@
 """Unit tests for deterministic Level 2 agent tools: youtube_tool and obsidian_tool."""
 
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 import pytest
 
 from app.core.errors import InvalidYouTubeURLError, TranscriptUnavailableError
@@ -89,6 +89,107 @@ class TestYouTubeTool:
 
         with pytest.raises(TranscriptUnavailableError):
             fetch_youtube_transcript("kqtD5dpn9C8", api_client=mock_client)
+
+    @patch("app.features.video_curator.tools.youtube_tool.YouTubeTranscriptApi")
+    def test_fetch_transcript_uses_disk_cache_first(self, mock_api_cls, tmp_path: Path):
+        from app.core.config import settings
+
+        settings.OBSIDIAN_VAULT_PATH = tmp_path / "Vault"
+        tr_dir = settings.curator_vault_path / "_transcripts"
+        tr_dir.mkdir(parents=True, exist_ok=True)
+        (tr_dir / "kqtD5dpn9C8.txt").write_text(
+            "[00:00] Disk cached intro.\n[01:30] Deep dive details.",
+            encoding="utf-8",
+        )
+
+        result = fetch_youtube_transcript("kqtD5dpn9C8")
+
+        mock_api_cls.assert_not_called()
+        assert result.language == "cached"
+        assert len(result.snippets) == 2
+        assert result.snippets[1].start == 90.0
+        assert "Disk cached intro. Deep dive details." == result.plain_text
+
+    @patch("app.features.video_curator.tools.youtube_tool.YouTubeTranscriptApi")
+    def test_fetch_transcript_force_refresh_bypasses_disk_cache(self, mock_api_cls, tmp_path: Path):
+        from app.core.config import settings
+
+        settings.OBSIDIAN_VAULT_PATH = tmp_path / "Vault"
+        tr_dir = settings.curator_vault_path / "_transcripts"
+        tr_dir.mkdir(parents=True, exist_ok=True)
+        (tr_dir / "kqtD5dpn9C8.txt").write_text(
+            "[00:00] Stale disk cache.",
+            encoding="utf-8",
+        )
+
+        mock_instance = MagicMock()
+        mock_fetched = MagicMock()
+        mock_fetched.to_raw_data.return_value = [
+            {"text": "Fresh live text.", "start": 0.0, "duration": 2.0}
+        ]
+        mock_instance.fetch.return_value = mock_fetched
+        mock_api_cls.return_value = mock_instance
+
+        result = fetch_youtube_transcript("kqtD5dpn9C8", force_refresh=True)
+
+        mock_api_cls.assert_called_once()
+        assert result.plain_text == "Fresh live text."
+
+    @patch("app.features.video_curator.tools.youtube_tool.YouTubeTranscriptApi")
+    def test_fetch_transcript_ignores_markdown_frontmatter_on_disk(self, mock_api_cls, tmp_path: Path):
+        from app.core.config import settings
+
+        settings.OBSIDIAN_VAULT_PATH = tmp_path / "Vault"
+        tr_dir = settings.curator_vault_path / "_transcripts"
+        tr_dir.mkdir(parents=True, exist_ok=True)
+        (tr_dir / "kqtD5dpn9C8.txt").write_text(
+            "---\ntitle: Corrupted\n---\n\n## Inti Materi",
+            encoding="utf-8",
+        )
+
+        mock_instance = MagicMock()
+        mock_fetched = MagicMock()
+        mock_fetched.to_raw_data.return_value = [
+            {"text": "Live fallback text.", "start": 0.0, "duration": 2.0}
+        ]
+        mock_instance.fetch.return_value = mock_fetched
+        mock_api_cls.return_value = mock_instance
+
+        result = fetch_youtube_transcript("kqtD5dpn9C8")
+
+        mock_api_cls.assert_called_once()
+        assert result.plain_text == "Live fallback text."
+
+    @patch("app.features.video_curator.tools.youtube_tool.GenericProxyConfig")
+    @patch("app.features.video_curator.tools.youtube_tool.YouTubeTranscriptApi")
+    def test_fetch_transcript_uses_proxy_config_when_configured(
+        self, mock_api_cls, mock_proxy_cls, tmp_path: Path
+    ):
+        from app.core.config import settings
+
+        settings.OBSIDIAN_VAULT_PATH = tmp_path / "Vault"
+        prev_proxy = settings.YOUTUBE_PROXY_URL
+        settings.YOUTUBE_PROXY_URL = "http://user:pass@127.0.0.1:8080"
+
+        try:
+            mock_instance = MagicMock()
+            mock_fetched = MagicMock()
+            mock_fetched.to_raw_data.return_value = [
+                {"text": "Proxied transcript.", "start": 0.0, "duration": 2.0}
+            ]
+            mock_instance.fetch.return_value = mock_fetched
+            mock_api_cls.return_value = mock_instance
+
+            result = fetch_youtube_transcript("kqtD5dpn9C8")
+
+            mock_proxy_cls.assert_called_once_with(
+                http_url="http://user:pass@127.0.0.1:8080",
+                https_url="http://user:pass@127.0.0.1:8080",
+            )
+            mock_api_cls.assert_called_once_with(proxy_config=mock_proxy_cls.return_value)
+            assert result.plain_text == "Proxied transcript."
+        finally:
+            settings.YOUTUBE_PROXY_URL = prev_proxy
 
 
 class TestObsidianTool:

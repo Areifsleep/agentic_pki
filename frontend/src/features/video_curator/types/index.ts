@@ -46,6 +46,7 @@ export interface SynthesizeVideoResponse {
   video_title: string
   index_summary?: string
   tags?: string[]
+  transcript_text?: string
   markdown_content: string
   execution_time_seconds: number
   message: string

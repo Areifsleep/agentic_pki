@@ -197,7 +197,7 @@ export function ReadingSanctuary() {
       title: activeNote.title,
       content: activeNote.content,
       video_id: activeDraft?.video_id,
-      transcript_text: activeDraft?.markdown_content,
+      transcript_text: activeDraft?.transcript_text,
       index_summary: activeDraft?.index_summary,
       tags: activeDraft?.tags,
       quiz_data: activeQuiz || undefined,

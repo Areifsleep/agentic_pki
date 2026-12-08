@@ -206,13 +206,23 @@ class TestVaultEndpoints:
         assert "fastapi-testing-guide" in save_data["file_name"]
         assert save_data["bytes_written"] > 0
 
-        # 2. List notes
+        # 2. Create reserved system file my_focus.md (and case variant) — must be excluded
+        (settings.curator_vault_path / "my_focus.md").write_text("# My Focus\n", encoding="utf-8")
+        (settings.curator_vault_path / "Backend Architecture" / "MY_FOCUS.md").write_text("# Upper\n", encoding="utf-8")
+
+        # 3. List notes (my_focus.md must not be counted or listed)
         list_resp = client.get("/api/v1/vault/notes")
         assert list_resp.status_code == 200
         list_data = list_resp.json()
         assert list_data["success"] is True
         assert list_data["total"] == 1
+        assert [n["file_name"] for n in list_data["notes"]] == [save_data["file_name"]]
         assert list_data["notes"][0]["category"] == "Backend Architecture"
+
+        # 4. Focus endpoint still reads my_focus.md normally
+        focus_resp = client.get("/api/v1/focus")
+        assert focus_resp.status_code == 200
+        assert focus_resp.json()["success"] is True
 
         # 3. Read specific note content
         note_path = save_data["file_path"]
@@ -395,3 +405,50 @@ class TestRadarAndVaultChatEndpoints:
         synth_prompt_sent = synth_call.kwargs.get("contents", "")
         assert "VERBATIM ORIGINAL TRANSCRIPT" in synth_prompt_sent
         assert "Celery uses RabbitMQ" in synth_prompt_sent
+
+    def test_vault_save_recovers_cached_transcript_when_markdown_sent(self, tmp_path: Path):
+        vault_root = tmp_path / "Vault"
+        settings.OBSIDIAN_VAULT_PATH = vault_root
+
+        dummy_tr = create_dummy_transcript("kqtD5dpn9C8")
+        store_cached_transcript(dummy_tr)
+
+        resp = client.post(
+            "/api/v1/vault/save",
+            json={
+                "category": "Backend",
+                "title": "Python Basics",
+                "content": "---\ntitle: Python Basics\n---\n\n## Inti Materi\nRingkasan.",
+                "video_id": "kqtD5dpn9C8",
+                "transcript_text": "---\ntitle: Python Basics\n---\n\n## Inti Materi\nRingkasan.",
+            },
+        )
+        assert resp.status_code == 200
+
+        tr_file = settings.curator_vault_path / "_transcripts" / "kqtD5dpn9C8.txt"
+        assert tr_file.exists()
+        saved_tr = tr_file.read_text(encoding="utf-8")
+        assert not saved_tr.lstrip().startswith("---")
+        assert saved_tr == dummy_tr.formatted_text
+
+    @patch("app.features.video_curator.router.fetch_youtube_transcript", side_effect=RuntimeError("offline"))
+    def test_vault_save_does_not_persist_markdown_as_transcript_when_fetch_fails(
+        self, _mock_fetch, tmp_path: Path
+    ):
+        vault_root = tmp_path / "Vault"
+        settings.OBSIDIAN_VAULT_PATH = vault_root
+
+        resp = client.post(
+            "/api/v1/vault/save",
+            json={
+                "category": "Backend",
+                "title": "Offline Note",
+                "content": "---\ntitle: Offline Note\n---\n\n## Inti Materi\nRingkasan.",
+                "video_id": "dUk38cYzGYo",
+                "transcript_text": "---\ntitle: Offline Note\n---\n\n## Inti Materi\nRingkasan.",
+            },
+        )
+        assert resp.status_code == 200
+
+        tr_file = settings.curator_vault_path / "_transcripts" / "dUk38cYzGYo.txt"
+        assert not tr_file.exists()

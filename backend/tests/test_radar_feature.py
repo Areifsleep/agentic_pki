@@ -217,3 +217,98 @@ class Test3LayerDeduplicationAndBuffer:
         assert res2.total_evaluated == 6
         assert res2.has_more is False  # No more left in buffer and no continuation token
         assert res2.videos[0].video_id == "vid_06"
+
+    @patch("app.features.video_curator.services.radar_service.time.sleep")
+    @patch("app.features.video_curator.services.radar_service.get_focus_targets")
+    @patch("app.features.video_curator.services.radar_service.get_vault_video_ids")
+    def test_lazy_rotation_avoids_eager_variation_on_nonempty_init_and_rotates_on_load_more(
+        self, mock_vault_ids, mock_focus, mock_sleep, tmp_path: Path
+    ):
+        settings.OBSIDIAN_VAULT_PATH = tmp_path / "Vault"
+        mock_vault_ids.return_value = set()
+        mock_focus.return_value = {
+            "topics": ["FastAPI", "System Design"],
+            "anti_goals": [],
+            "depth_preset": "deepdive",
+            "query_variations": {
+                "FastAPI": ["FastAPI query 1", "FastAPI query 2"],
+            },
+        }
+
+        mock_search = MagicMock(
+            side_effect=[
+                RadarSearchResult(
+                    candidates=[make_candidate(f"vid_main_{i}") for i in range(6)],
+                    continuation_token=None,
+                ),
+                RadarSearchResult(candidates=[make_candidate("vid_alt_1")], continuation_token=None),
+            ]
+        )
+        mock_client = MagicMock()
+        mock_resp = MagicMock()
+        mock_resp.text = json.dumps([])
+        mock_client.models.generate_content.return_value = mock_resp
+
+        # Init: 6 clean candidates found -> NO eager variation call (only 1 search_fn call)
+        res1 = triage_radar_videos(client=mock_client, search_candidates_fn=mock_search)
+        assert mock_search.call_count == 1
+        mock_sleep.assert_not_called()
+        assert res1.has_more is True
+
+        buf = get_radar_buffer(res1.search_id)
+        assert buf is not None
+        assert buf.variation_index == 0
+        assert len(buf.variation_queries) >= 2
+
+        # Load more: unprocessed_candidates == 0 & continuation_token is None -> pops 1st variation
+        res2 = triage_radar_videos(
+            search_id=res1.search_id,
+            client=mock_client,
+            search_candidates_fn=mock_search,
+        )
+        assert mock_search.call_count == 2
+        mock_sleep.assert_called_once_with(1.5)
+        assert res2.total_evaluated == 1
+        assert res2.videos[0].video_id == "vid_alt_1"
+        assert buf.variation_index == 1
+
+    @patch("app.features.video_curator.services.radar_service.time.sleep")
+    @patch("app.features.video_curator.services.radar_service.get_focus_targets")
+    @patch("app.features.video_curator.services.radar_service.get_vault_video_ids")
+    def test_zero_candidate_init_triggers_single_backup_variation(
+        self, mock_vault_ids, mock_focus, mock_sleep, tmp_path: Path
+    ):
+        settings.OBSIDIAN_VAULT_PATH = tmp_path / "Vault"
+        mock_vault_ids.return_value = {"already_saved"}
+        mock_focus.return_value = {
+            "topics": ["FastAPI", "System Design"],
+            "anti_goals": [],
+            "depth_preset": "deepdive",
+            "query_variations": {
+                "FastAPI": ["FastAPI query 1", "FastAPI query 2"],
+            },
+        }
+
+        mock_search = MagicMock(
+            side_effect=[
+                RadarSearchResult(candidates=[make_candidate("already_saved")], continuation_token=None),
+                RadarSearchResult(
+                    candidates=[make_candidate(f"vid_backup_{i}") for i in range(6)],
+                    continuation_token=None,
+                ),
+            ]
+        )
+        mock_client = MagicMock()
+        mock_resp = MagicMock()
+        mock_resp.text = json.dumps([])
+        mock_client.models.generate_content.return_value = mock_resp
+
+        res = triage_radar_videos(client=mock_client, search_candidates_fn=mock_search)
+
+        assert mock_search.call_count == 2
+        mock_sleep.assert_called_once_with(1.5)
+        assert res.total_evaluated == 6
+        assert res.videos[0].video_id == "vid_backup_0"
+        buf = get_radar_buffer(res.search_id)
+        assert buf is not None
+        assert buf.variation_index == 1

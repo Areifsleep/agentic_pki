@@ -44,6 +44,8 @@ class RadarSearchBuffer:
     unprocessed_candidates: List[CandidateVideo] = field(default_factory=list)
     continuation_token: Optional[str] = None
     seen_video_ids: set[str] = field(default_factory=set)
+    variation_queries: List[str] = field(default_factory=list)
+    variation_index: int = 0
     created_at: float = field(default_factory=time.time)
 
 
@@ -70,6 +72,60 @@ def clean_stale_radar_buffers() -> None:
     ]
     for k in stale_keys:
         _RADAR_BUFFERS.pop(k, None)
+
+
+def _collect_variation_queries(
+    focus_targets: Dict[str, Any],
+    primary_query: str,
+) -> List[str]:
+    """Collects unique fallback queries from my_focus.md query_variations and topics."""
+    variation_queries: List[str] = []
+    q_vars = focus_targets.get("query_variations", {})
+    if isinstance(q_vars, dict):
+        for _top_name, vars_list in q_vars.items():
+            if isinstance(vars_list, list):
+                for vq in vars_list:
+                    clean_vq = str(vq).strip()
+                    if clean_vq and clean_vq not in variation_queries and clean_vq != primary_query:
+                        variation_queries.append(clean_vq)
+
+    for t in focus_targets.get("topics", [])[1:]:
+        clean_t = str(t).strip()
+        if clean_t and clean_t not in variation_queries and clean_t != primary_query:
+            variation_queries.append(clean_t)
+
+    return variation_queries
+
+
+def _extract_candidates_and_token(outcome: Any) -> tuple[List[CandidateVideo], Optional[str]]:
+    """Normalizes RadarSearchResult or list return values from search_fn."""
+    if isinstance(outcome, RadarSearchResult):
+        return outcome.candidates, outcome.continuation_token
+    if isinstance(outcome, list):
+        return outcome, getattr(outcome, "continuation_token", None)
+    return [], None
+
+
+def _filter_clean_candidates(
+    candidates: List[CandidateVideo],
+    vault_ids: set[str],
+    dismissed_set: set[str],
+    seen_ids: set[str],
+    existing_candidates: Optional[List[CandidateVideo]] = None,
+) -> List[CandidateVideo]:
+    """Applies 3-tier deduplication against vault, dismissed, seen, and buffered IDs."""
+    existing_ids = {c.video_id for c in (existing_candidates or [])}
+    clean: List[CandidateVideo] = []
+    for c in candidates:
+        if (
+            c.video_id not in vault_ids
+            and c.video_id not in dismissed_set
+            and c.video_id not in seen_ids
+            and c.video_id not in existing_ids
+        ):
+            clean.append(c)
+            existing_ids.add(c.video_id)
+    return clean
 
 
 def triage_radar_videos(
@@ -125,63 +181,37 @@ def triage_radar_videos(
 
         # Deterministic wide search (~24 candidates in 1 HTTP request)
         search_outcome = search_fn(search_query, max_candidates=24, sort_by=sort_by)
-
-        if isinstance(search_outcome, RadarSearchResult):
-            raw_candidates = search_outcome.candidates
-            continuation_token = search_outcome.continuation_token
-        elif isinstance(search_outcome, list):
-            raw_candidates = search_outcome
-            continuation_token = getattr(search_outcome, "continuation_token", None)
-        else:
-            raw_candidates = []
-            continuation_token = None
+        raw_candidates, continuation_token = _extract_candidates_and_token(search_outcome)
 
         # Apply Layer 1 (Vault) & Layer 3 (Dismissed) deduplication
-        clean_candidates = [
-            c for c in raw_candidates
-            if c.video_id not in vault_ids and c.video_id not in dismissed_set
-        ]
+        clean_candidates = _filter_clean_candidates(
+            raw_candidates,
+            vault_ids=vault_ids,
+            dismissed_set=dismissed_set,
+            seen_ids=set(),
+        )
 
-        # Multi-topic / Query variations rotation fallback:
-        # If user did not provide an explicit search query and clean candidates are fewer than 12,
-        # rotate through query_variations pre-computed in my_focus.md or additional focus topics.
-        if (not query or not query.strip()) and len(clean_candidates) < 12:
-            variation_queries: List[str] = []
-            q_vars = focus_targets.get("query_variations", {})
-            if isinstance(q_vars, dict):
-                for _top_name, vars_list in q_vars.items():
-                    if isinstance(vars_list, list):
-                        for vq in vars_list:
-                            clean_vq = str(vq).strip()
-                            if clean_vq and clean_vq not in variation_queries and clean_vq != search_query:
-                                variation_queries.append(clean_vq)
-
-            for t in topics[1:]:
-                clean_t = str(t).strip()
-                if clean_t and clean_t not in variation_queries and clean_t != search_query:
-                    variation_queries.append(clean_t)
-
-            for alt_q in variation_queries:
-                if len(clean_candidates) >= 24:
-                    break
+        # Lazy Rotation: collect variation queries for on-demand replenishment.
+        # Only run 1 backup query immediately if initial search yielded 0 clean candidates.
+        variation_queries: List[str] = []
+        variation_index = 0
+        if not query or not query.strip():
+            variation_queries = _collect_variation_queries(focus_targets, search_query)
+            if len(clean_candidates) == 0 and variation_queries:
+                time.sleep(1.5)
                 try:
-                    alt_outcome = search_fn(alt_q, max_candidates=12, sort_by=sort_by)
-                    alt_candidates = (
-                        alt_outcome.candidates
-                        if isinstance(alt_outcome, RadarSearchResult)
-                        else (alt_outcome if isinstance(alt_outcome, list) else [])
+                    alt_outcome = search_fn(variation_queries[0], max_candidates=24, sort_by=sort_by)
+                    alt_candidates, alt_token = _extract_candidates_and_token(alt_outcome)
+                    clean_candidates = _filter_clean_candidates(
+                        alt_candidates,
+                        vault_ids=vault_ids,
+                        dismissed_set=dismissed_set,
+                        seen_ids=set(),
                     )
-                    existing_ids = {c.video_id for c in clean_candidates}
-                    for ac in alt_candidates:
-                        if (
-                            ac.video_id not in vault_ids
-                            and ac.video_id not in dismissed_set
-                            and ac.video_id not in existing_ids
-                        ):
-                            clean_candidates.append(ac)
-                            existing_ids.add(ac.video_id)
+                    continuation_token = alt_token
                 except Exception:
-                    continue
+                    pass
+                variation_index = 1
 
         new_search_id = str(uuid.uuid4())
         buffer = RadarSearchBuffer(
@@ -191,29 +221,53 @@ def triage_radar_videos(
             unprocessed_candidates=clean_candidates,
             continuation_token=continuation_token,
             seen_video_ids=set(dismissed_set),
+            variation_queries=variation_queries,
+            variation_index=variation_index,
             created_at=time.time(),
         )
         _RADAR_BUFFERS[new_search_id] = buffer
 
-    # If buffer has fewer than 6 candidates, try replenishing using continuation token
+    # If buffer has fewer than 6 candidates, try replenishing using continuation token first
     while len(buffer.unprocessed_candidates) < 6 and buffer.continuation_token:
         cont_res = fetch_continuation_candidates(buffer.continuation_token, max_candidates=24)
         buffer.continuation_token = cont_res.continuation_token
 
-        new_clean = [
-            c for c in cont_res.candidates
-            if (
-                c.video_id not in vault_ids
-                and c.video_id not in buffer.seen_video_ids
-                and c.video_id not in dismissed_set
-                and not any(x.video_id == c.video_id for x in buffer.unprocessed_candidates)
-            )
-        ]
+        new_clean = _filter_clean_candidates(
+            cont_res.candidates,
+            vault_ids=vault_ids,
+            dismissed_set=dismissed_set,
+            seen_ids=buffer.seen_video_ids,
+            existing_candidates=buffer.unprocessed_candidates,
+        )
 
         if not new_clean and not cont_res.continuation_token:
             break
 
         buffer.unprocessed_candidates.extend(new_clean)
+
+    # Lazy Rotation fallback: if continuation is exhausted and buffer < 6, pop 1 next query
+    if (
+        len(buffer.unprocessed_candidates) < 6
+        and buffer.continuation_token is None
+        and buffer.variation_index < len(buffer.variation_queries)
+    ):
+        next_q = buffer.variation_queries[buffer.variation_index]
+        buffer.variation_index += 1
+        time.sleep(1.5)
+        try:
+            alt_outcome = search_fn(next_q, max_candidates=24, sort_by=buffer.sort_by)
+            alt_candidates, alt_token = _extract_candidates_and_token(alt_outcome)
+            new_clean = _filter_clean_candidates(
+                alt_candidates,
+                vault_ids=vault_ids,
+                dismissed_set=dismissed_set,
+                seen_ids=buffer.seen_video_ids,
+                existing_candidates=buffer.unprocessed_candidates,
+            )
+            buffer.unprocessed_candidates.extend(new_clean)
+            buffer.continuation_token = alt_token
+        except Exception:
+            pass
 
     # Slice up to 6 candidates for micro-triage
     batch_candidates = buffer.unprocessed_candidates[:6]
@@ -226,7 +280,10 @@ def triage_radar_videos(
             query_used=buffer.query,
             total_evaluated=0,
             search_id=buffer.search_id,
-            has_more=False,
+            has_more=(
+                bool(buffer.continuation_token)
+                or buffer.variation_index < len(buffer.variation_queries)
+            ),
             continuation_available=bool(buffer.continuation_token),
         )
 
@@ -308,7 +365,11 @@ def triage_radar_videos(
     # Sort descending by match score
     evaluated_items.sort(key=lambda v: v.match_score, reverse=True)
 
-    has_more = len(buffer.unprocessed_candidates) > 0 or bool(buffer.continuation_token)
+    has_more = (
+        len(buffer.unprocessed_candidates) > 0
+        or bool(buffer.continuation_token)
+        or buffer.variation_index < len(buffer.variation_queries)
+    )
 
     return RadarDiscoverResponse(
         success=True,

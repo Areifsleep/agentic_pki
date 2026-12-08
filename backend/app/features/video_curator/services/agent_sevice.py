@@ -13,11 +13,14 @@ from google.genai import types
 from app.core.config import settings
 from app.core.errors import LLMServiceError
 from app.features.video_curator.schemas import VaultChatMessage, VaultChatResponse
+from app.features.video_curator.services.focus_service import generate_topic_query_variations
 from app.features.video_curator.services.llm_client import get_genai_client
 from app.features.video_curator.services.transcript_service import store_cached_transcript
 from app.features.video_curator.tools.obsidian_tool import (
     get_existing_categories,
+    get_focus_targets,
     get_vault_index,
+    save_focus_targets,
     save_markdown_to_vault,
 )
 from app.features.video_curator.tools.radar_tool import search_candidate_videos
@@ -237,13 +240,85 @@ def run_autonomous_curator_agent(
             return f"Error saat menyimpan catatan ke Obsidian: {str(exc)}"
 
     # -------------------------------------------------------------------------
+    # TOOL 6: Baca Target Belajar Aktif dari my_focus.md
+    # -------------------------------------------------------------------------
+    def get_learning_focus() -> dict:
+        """Membaca konfigurasi target belajar aktif pengguna dari berkas my_focus.md.
+        Wajib dipanggil sebelum memodifikasi target belajar agar topik lama tidak tertimpa.
+        """
+        trace = "get_learning_focus()"
+        logger.info(f"[AGENT TOOL CALL] {trace}")
+        print(f"[AGENT TOOL CALL] {trace}")
+        executed_tools_log.append(trace)
+
+        data = get_focus_targets(vault_path)
+        return {
+            "topics": data.get("topics", []),
+            "depth_preset": data.get("depth_preset", "deepdive"),
+            "anti_goals": data.get("anti_goals", []),
+        }
+
+    # -------------------------------------------------------------------------
+    # TOOL 7: Perbarui Target Belajar di my_focus.md
+    # -------------------------------------------------------------------------
+    def update_learning_focus(
+        topics: List[str],
+        depth_preset: str = "deepdive",
+        anti_goals: Optional[List[str]] = None,
+    ) -> str:
+        """Memperbarui berkas konfigurasi my_focus.md hanya jika pengguna secara eksplisit meminta perubahan fokus belajar.
+        Args:
+            topics: Daftar lengkap pilar topik belajar yang ingin disimpan.
+            depth_preset: Preferensi kedalaman ('cheatsheet', 'deepdive', atau 'code_action').
+            anti_goals: Daftar hal yang dihindari; jika None, pertahankan anti_goals yang sudah ada.
+        """
+        trace = f"update_learning_focus(topics={topics!r}, depth_preset='{depth_preset}')"
+        logger.info(f"[AGENT TOOL CALL] {trace}")
+        print(f"[AGENT TOOL CALL] {trace}")
+        executed_tools_log.append(trace)
+
+        normalized_depth = (depth_preset or "deepdive").strip().lower()
+        valid_depth = (
+            normalized_depth
+            if normalized_depth in ("cheatsheet", "deepdive", "code_action")
+            else "deepdive"
+        )
+        clean_topics = [t.strip().lstrip("#") for t in topics if t and t.strip()]
+
+        resolved_anti_goals = anti_goals
+        if resolved_anti_goals is None:
+            resolved_anti_goals = get_focus_targets(vault_path).get("anti_goals", [])
+
+        try:
+            query_variations = generate_topic_query_variations(
+                topics=clean_topics,
+                depth_preset=valid_depth,
+                client=gen_client,
+            )
+            save_focus_targets(
+                vault_path,
+                {
+                    "topics": clean_topics,
+                    "depth_preset": valid_depth,
+                    "anti_goals": resolved_anti_goals,
+                    "query_variations": query_variations,
+                },
+            )
+            return (
+                f"Sukses! Target belajar di my_focus.md diperbarui "
+                f"(topics={clean_topics}, depth_preset='{valid_depth}')."
+            )
+        except Exception as exc:
+            return f"Error saat memperbarui my_focus.md: {str(exc)}"
+
+    # -------------------------------------------------------------------------
     # SYSTEM INSTRUCTION & EKSEKUSI AGENT (AUTOMATIC FUNCTION CALLING)
     # -------------------------------------------------------------------------
     existing_categories = get_existing_categories(vault_path)
     categories_hint = ", ".join(existing_categories) if existing_categories else "Belum ada kategori"
 
     system_instruction = (
-        "Anda adalah StudyTube Level 2 Tool-Using Agent. Anda memiliki kendali otonom atas 5 tools "
+        "Anda adalah StudyTube Level 2 Tool-Using Agent. Anda memiliki kendali otonom atas 7 tools "
         "untuk berinteraksi dengan Obsidian Vault lokal dan YouTube.\n\n"
         f"Kategori folder yang sudah ada di Vault saat ini: [{categories_hint}].\n\n"
         "PANDUAN PENGAMBILAN KEPUTUSAN:\n"
@@ -261,7 +336,10 @@ def run_autonomous_curator_agent(
         "4. **Multi-Turn Working Memory:** Gunakan riwayat percakapan sebelumnya untuk memahami referensi lanjutan "
         "(seperti 'video kedua', 'catatan tadi', atau perbandingan topik sebelumnya). Jika butuh detail lengkap "
         "dari catatan atau transkrip video yang dirujuk, tetap panggil tool `read_note_and_transcript` atau `get_video_transcript`.\n"
-        "5. Selalu berikan jawaban akhir dalam bahasa yang jelas, terstruktur, dan ringkas sesuai bahasa pengguna."
+        "5. Selalu berikan jawaban akhir dalam bahasa yang jelas, terstruktur, dan ringkas sesuai bahasa pengguna.\n"
+        "6. **Manajemen Fokus Belajar (`my_focus.md`):**\n"
+        "   - Wajib memanggil `get_learning_focus()` terlebih dahulu sebelum memodifikasi target belajar agar topik lama tidak hilang tertimpa (read-before-write).\n"
+        "   - Hanya boleh memanggil `update_learning_focus(...)` jika pengguna secara eksplisit meminta menambah, menghapus, atau mengubah fokus belajar, kedalaman materi, atau anti-goals (jangan ubah `my_focus.md` jika pengguna hanya bertanya topik selingan biasa)."
     )
 
     conversation_contents = _build_conversation_contents(
@@ -281,6 +359,8 @@ def run_autonomous_curator_agent(
                     search_youtube_videos,
                     get_video_transcript,
                     save_note_to_obsidian,
+                    get_learning_focus,
+                    update_learning_focus,
                 ],
                 temperature=0.2,
             ),
