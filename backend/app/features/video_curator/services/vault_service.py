@@ -27,6 +27,9 @@ from app.features.video_curator.services.prompts import (
 from app.features.video_curator.tools.obsidian_tool import get_vault_index
 
 
+RESERVED_FILES = {"my_focus.md"}
+
+
 def list_vault_notes(vault_path: Optional[str] = None) -> list[VaultNoteItem]:
     """Scans Obsidian Vault directory for all markdown notes using pathlib (Zero ORM).
 
@@ -45,7 +48,11 @@ def list_vault_notes(vault_path: Optional[str] = None) -> list[VaultNoteItem]:
 
     notes: list[VaultNoteItem] = []
     for md_file in base_dir.rglob("*.md"):
-        if not md_file.is_file() or md_file.name.startswith((".", "_")):
+        if (
+            not md_file.is_file()
+            or md_file.name.startswith((".", "_"))
+            or md_file.name.lower() in RESERVED_FILES
+        ):
             continue
         try:
             relative_parent = md_file.parent.relative_to(base_dir)

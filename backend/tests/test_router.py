@@ -206,13 +206,23 @@ class TestVaultEndpoints:
         assert "fastapi-testing-guide" in save_data["file_name"]
         assert save_data["bytes_written"] > 0
 
-        # 2. List notes
+        # 2. Create reserved system file my_focus.md (and case variant) — must be excluded
+        (settings.curator_vault_path / "my_focus.md").write_text("# My Focus\n", encoding="utf-8")
+        (settings.curator_vault_path / "Backend Architecture" / "MY_FOCUS.md").write_text("# Upper\n", encoding="utf-8")
+
+        # 3. List notes (my_focus.md must not be counted or listed)
         list_resp = client.get("/api/v1/vault/notes")
         assert list_resp.status_code == 200
         list_data = list_resp.json()
         assert list_data["success"] is True
         assert list_data["total"] == 1
+        assert [n["file_name"] for n in list_data["notes"]] == [save_data["file_name"]]
         assert list_data["notes"][0]["category"] == "Backend Architecture"
+
+        # 4. Focus endpoint still reads my_focus.md normally
+        focus_resp = client.get("/api/v1/focus")
+        assert focus_resp.status_code == 200
+        assert focus_resp.json()["success"] is True
 
         # 3. Read specific note content
         note_path = save_data["file_path"]
